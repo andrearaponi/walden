@@ -67,7 +67,7 @@ Resolves normalized execution context for a task (the next runnable one when no 
 
 ### `walden task complete <feature> <task-id> [--json]`
 
-Runs the task's proof steps; on pass, records the complete proof fingerprint, chain bindings, post-proof code identity, profile and completion-policy facts, then checks the box. On failure the box stays unchecked and the failing step is named. Every step runs under its declared `timeout:` or the 10-minute default; expiry kills the step's process group and fails the proof.
+Runs the task's proof steps; on pass, records the complete proof fingerprint, chain bindings, post-proof code identity, profile and completion-policy facts, then checks the box. On failure the box stays unchecked and the failing step is named. Every step runs under its declared `timeout:` or the 10-minute default; expiry stops the step and fails the proof. [Running proofs](#running-proofs) says how a step is stopped and when a step that launches Walden is refused.
 
 A proof that passes without running any test adds a warning to the result and keeps the exit code, in this command and in every command that runs proofs: see [Spec File Format § tasks.md](spec-format.md#tasksmd).
 
@@ -122,6 +122,43 @@ Brownfield lane. Default is a read-only plan for the named feature or, when omit
 The plan counts tasks and declared steps, retaining unavailable workloads separately from known zero; these are not test counts or a runtime forecast. Text-mode apply reports task starts/completions and measured durations. Both modes retain proof diagnostics, separate assertion/policy facts and final evidence states. A feature-level error remains separate; `evidence_persisted: false` marks observed results that could not be saved. The legacy verified/failed partitions keep their existing accounting, including exclusion of a feature whose verification could not finish saving.
 
 `elapsed_ms` measures attempted proofs, processed features and the apply operation (including planning), not an ETA; skipped tasks get no invented execution duration. `elapsed_ms` is not written to the ledger, and no logs are captured automatically. A record that apply writes keeps the same facts as any other record: the commit and the paths that differed from it, the statement fingerprints and the duration of each proof step (see the [ledger format](json.md#ledger-format-and-compatibility)). Diagnostics may contain sensitive command output. JSON mode emits one JSON envelope with additive fields and no text progress on stdout, including failure paths. Older compatible CLIs may omit these fields; see the [JSON contract](json.md#adoption-adopt---json).
+
+## Running proofs
+
+`walden task complete`, `walden task complete-all`, `walden verify` and `walden adopt --apply` run proof steps. They and `walden evidence status` run the environment probes of `.walden/environment.md`. What follows holds for the five of them.
+
+### A proof that would run inside itself is refused
+
+A proof step can launch Walden: a proof that runs `walden verify` on another feature stands on the proofs of that feature. Walden hands every proof step and every environment probe it starts the variable `WALDEN_PROOF_CHAIN`, a JSON list of the proofs and probes running at that moment, outermost first, its own last. An entry holds `root`, `feature` and `task` for a proof, or `root` and `probe` for a probe. Walden sets the variable for what it starts: do not set it by hand.
+
+A command reads the chain it starts from before it runs anything, and it is refused in four cases:
+
+- It would run the proof of a task that is in the chain: `walden task complete` and `walden verify --task` on that task; `walden verify` without `--task`, `walden task complete-all` and `walden adopt --apply` on the feature of that task. A step that verifies the feature of its own task is such a command, and so is the third command of a cycle through two features. The answer is the same whatever tasks are completed or verified.
+- It runs environment probes, and a probe of the same repository is in the chain.
+- The chain holds eight entries, the most Walden nests.
+- The variable holds a text that is not a chain.
+
+A refused command starts no process and writes no file. Its error names the task or the probe that is running, or the limit, and then the chain; when the variable holds no chain, the error names the variable and quotes its value. The error is printed on standard error, or with `--json` it is the summary of a result with `ok: false`, and the exit status is `1`. The step that launched the command fails as on any unexpected exit code, and its failure shows the refusal. For a task the remedy is a revision of the plan: remove the step, or narrow it to `walden verify <feature> --task <another task>`. For a probe it is to remove the Walden command from the probe in `.walden/environment.md`.
+
+Nothing else is refused. A proof can verify another feature, another task of its own feature with `--task`, or a repository in another directory whose features and tasks have the same names. `walden evidence status` runs no proof: under a proof it answers as outside. The commands that run neither proofs nor probes, among them `walden status`, `walden validate`, `walden release check`, `walden trace` and `walden adopt` without `--apply`, never read the chain.
+
+The chain travels in the environment. A step that clears its environment before it launches Walden, as `env -i`, `sudo` or a container do, hides it: a recursion through such a step is not seen, and only a limit on the processes of the container or of the host bounds it.
+
+### How a step is stopped
+
+Walden stops a step or a probe at its timeout, and when `SIGINT`, `SIGTERM` or `SIGHUP` reaches Walden while it runs proofs or probes. A stop has two stages: `SIGTERM` to the process group of the step, then `SIGKILL` to that group if something in it is still running after a grace period of four seconds. A Walden command that the step started receives the `SIGTERM`, stops its own step in the same way and then ends. Its grace period is half a second shorter for each command above it, so that it is done before the command above kills it. A stop holds its command for at most ten seconds.
+
+At a timeout the step fails, naming the timeout, and the command treats that failure as any other: `walden verify` goes on to its next proof, and `walden task complete-all` ends at the task that failed. A stop signal is not a failure: no further step or probe starts, the proof that was running is recorded neither as passed nor as failed, and Walden prints no result and ends by the signal, so a shell reports `130`, `143` or `129`. An interrupted `walden verify` leaves the ledger as it was before the run. An interrupted `walden task complete-all` keeps the tasks it had completed, and an interrupted `walden adopt --apply` the features it had saved. A Walden started with `SIGHUP` or `SIGINT` ignored, as under `nohup` or as a background job of a script, keeps ignoring that signal; `SIGTERM` ends Walden even when it was started with it ignored.
+
+Some things stay outside a stop:
+
+- A process that left the process group of its step: a daemon with a session of its own, a container, a shell job under `set -m`.
+- The proof of a Walden that is killed outright, by `SIGKILL` or by the memory killer of the kernel, and the proof of a nested Walden of v0.16.1 or earlier: it keeps running.
+- The step of a nested Walden that cannot see the chain, behind a step that cleared its environment: that Walden takes the grace period of an outermost command, and the command above can kill it before it has killed a process that ignores `SIGTERM`.
+- `SIGQUIT`: it ends Walden at once and leaves the proof running.
+- Windows, where Walden controls no process.
+
+In a container whose process 1 collects no orphans, a stop can leave zombies: a process of the step that outlived its parent runs nothing more, but it keeps its entry in the process table, and counts against a limit on processes, until the container ends. Run such a container with an init as process 1, such as `tini` or the `--init` flag of the container runtime.
 
 ## Certification
 

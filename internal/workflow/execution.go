@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/andrearaponi/walden/internal/evidence"
+	"github.com/andrearaponi/walden/internal/proofchain"
 	"github.com/andrearaponi/walden/internal/shell"
 	"github.com/andrearaponi/walden/internal/spec"
 )
@@ -320,7 +322,7 @@ func CompleteTask(ctx context.Context, root, featureName, taskID string, runner 
 		return TaskCompletionResult{}, err
 	}
 
-	run, err := executeProof(ctx, runner, startContext.Task)
+	run, err := executeProof(proofContext(ctx, root, startContext.Feature, startContext.Task.ID), runner, startContext.Task)
 	if err != nil {
 		return TaskCompletionResult{}, err
 	}
@@ -337,6 +339,11 @@ func CompleteTask(ctx context.Context, root, featureName, taskID string, runner 
 	// One capture gives the identity and the facts that explain it later:
 	// the commit and the paths that differ from it after the proof.
 	capture, identityOK := evidence.CaptureTree(ctx, identityRunner, root)
+	// A stop signal that arrived after the proof ends the command before
+	// anything is recorded: the capture it interrupted is not a fact.
+	if err := Stopped(ctx); err != nil {
+		return TaskCompletionResult{}, err
+	}
 	identity := ""
 	var tree *evidence.TreeFacts
 	if identityOK {
@@ -567,6 +574,23 @@ func executableTaskFingerprint(task ExecutableTask) string {
 	})
 }
 
+// Stopped reports that the context of a command was canceled: a stop signal
+// reached Walden. The error names the cancellation. A deadline is not a
+// stop: the timeout of a step or of a probe keeps its own failure.
+func Stopped(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return fmt.Errorf("stopped by a signal: %w", context.Canceled)
+	}
+	return nil
+}
+
+// proofContext hands the steps of a proof the chain they run under: the
+// chain the command started from, with this proof as its last entry.
+func proofContext(ctx context.Context, root, feature, taskID string) context.Context {
+	chain := proofchain.FromContext(ctx).Push(proofchain.Entry{Root: proofchain.Root(root), Feature: feature, Task: taskID})
+	return shell.WithEnv(ctx, proofchain.EnvVar+"="+chain.Encode())
+}
+
 // proofRun is what executing a proof yields. Steps go to the evidence record;
 // warnings are diagnosis and go to the command's result, never to the record.
 type proofRun struct {
@@ -586,6 +610,10 @@ func executeProof(ctx context.Context, runner shell.Runner, task ExecutableTask)
 	run := proofRun{steps: make([]evidence.StepResult, 0, len(proofCommands)), display: display}
 	var warnings []string
 	for _, proofStep := range proofCommands {
+		// After a stop signal no further step starts.
+		if err := Stopped(ctx); err != nil {
+			return run, err
+		}
 		stepCtx, cancel := context.WithTimeout(ctx, proofStep.Timeout)
 		// The step is timed around the run alone. time.Time keeps a
 		// monotonic reading, so a wall-clock change cannot bend the result.
@@ -594,6 +622,10 @@ func executeProof(ctx context.Context, runner shell.Runner, task ExecutableTask)
 		durationMS := time.Since(started).Milliseconds()
 		timedOut := stepCtx.Err() == context.DeadlineExceeded
 		cancel()
+		// A step cut short by a stop signal neither passed nor failed.
+		if err := Stopped(ctx); err != nil {
+			return run, err
+		}
 		combined := response.Stdout + response.Stderr
 		if timedOut {
 			run.steps = append(run.steps, evidence.StepResult{

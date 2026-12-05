@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andrearaponi/walden/internal/evidence"
+	"github.com/andrearaponi/walden/internal/proofchain"
 	"github.com/andrearaponi/walden/internal/shell"
 	"github.com/andrearaponi/walden/internal/spec"
 )
@@ -48,7 +49,10 @@ func runProfile(ctx context.Context, root string) (evidence.Profile, error) {
 		return cached.profile, cached.err
 	}
 	profile, err := captureProfile(ctx, root)
-	profileCache[root] = capturedProfile{profile: profile, err: err}
+	// A capture that a stop signal cut short is not the profile of the root.
+	if Stopped(ctx) == nil {
+		profileCache[root] = capturedProfile{profile: profile, err: err}
+	}
 	return profile, err
 }
 
@@ -63,10 +67,17 @@ func captureProfile(ctx context.Context, root string) (evidence.Profile, error) 
 		"walden":   RecordingVersion,
 	}
 	for _, probe := range probes {
-		probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		// A probe is handed the chain it runs under, its own entry last.
+		chain := proofchain.FromContext(ctx).Push(proofchain.Entry{Root: proofchain.Root(root), Probe: probe.Name})
+		probeCtx, cancel := context.WithTimeout(shell.WithEnv(ctx, proofchain.EnvVar+"="+chain.Encode()), probeTimeout)
 		response, err := probeRunner.Run(probeCtx, probe.Argv[0], probe.Argv[1:]...)
 		timedOut := probeCtx.Err() == context.DeadlineExceeded
 		cancel()
+		// A stop signal ends the capture: a probe it cut short has no
+		// value, and no further probe starts.
+		if stopErr := Stopped(ctx); stopErr != nil {
+			return nil, stopErr
+		}
 
 		switch {
 		case timedOut:

@@ -23,6 +23,9 @@ const deliveryVerifyHelp = `Usage:
   A delivered task is not proven again, with or without --all, and --task refuses it.
   On a tree without uncommitted changes outside .walden/, a run without --task also proves each completed delivery task that holds neither an attestation nor a pass that awaits adoption, and a pass attests it.
   A recorded pass that awaits adoption, recorded before the plan declared the delivery, is left for walden adopt <feature>; only --task proves its task again.
+  Refused, running nothing, when a proof step started the command and the command would run the proof of that step's task again: in the plan, remove the step or narrow it to walden verify <feature> --task <another task>.
+  A timeout, or SIGINT, SIGTERM or SIGHUP sent to Walden, stops the running step and the proofs of the Walden commands it started: SIGTERM to its process group, then SIGKILL.
+  A Walden killed outright leaves its proof running, and a step that clears its environment hides the running proofs from the Walden commands it starts.
 
 Flags:
   --all              Re-prove every completed task, not just stale ones, except delivered tasks and passes that await adoption
@@ -40,6 +43,9 @@ const deliveryAdoptHelp = `Usage:
   --apply seals as an attestation the recorded pass of a completed delivery task, without executing its proof, when the pass was recorded before the plan declared the delivery; the plan names each pass it can seal with the commit that holds its tree.
   A pass is left unsealed when its execution provenance is not supported or its proof differs from the approved one in more than the declaration: --apply proves its task again.
   A pass is also left unsealed when no commit among the last 200 reachable from HEAD holds its tree, or when its statements cannot be shown to read as they did: the pass stays, and walden verify <feature> --task <id> proves its task again.
+  --apply is refused, running nothing, when a proof step started the command and it would run the proof of that step's task again: in the plan, remove the step or narrow it to walden verify <feature> --task <another task>.
+  A timeout, or SIGINT, SIGTERM or SIGHUP sent to Walden, stops the running step and the proofs of the Walden commands it started: SIGTERM to its process group, then SIGKILL.
+  A Walden killed outright leaves its proof running, and a step that clears its environment hides the running proofs from the Walden commands it starts.
 
 Flags:
   --apply            Execute the plan: seal absent fingerprints and recorded delivery passes, re-prove evidence
