@@ -1,3 +1,166 @@
+## Walden v0.16.2
+
+A proof no longer runs inside itself, and a stop reaches the proofs that a proof started. A proof step can launch Walden: a proof that runs `walden verify` on another feature stands on the proofs of that feature. Until this release nothing told a Walden command that a proof had started it, and two faults followed. A plan whose step verified the feature of its own task passed while that task was being completed; at the first `walden verify` after a change of the code every level started the next, and the recursion ended when the host ran out of processes. And a timeout or a stop signal ended one command and left the proof of a nested one running.
+
+Update the binary, then look in your plans for a proof step that runs `walden verify`, `walden task complete`, `walden task complete-all` or `walden adopt --apply` on the feature of its own task. A search for `walden` in the `command:` lines of the plans finds them. That step is now refused, and its plan needs a revision. With v0.16.1 or earlier, `walden verify` on such a plan recurses once its code has changed. A plan without such a step is proven as it was.
+
+### A step that verifies its own feature is refused
+
+The example this repository ships, `examples/todo-app-demo`, in a repository of its own, with one more step under its last task:
+
+```
+    - command: ["sh", "-c", "walden verify todo-app --check"]
+```
+
+v0.16.1 completes the three tasks: while task 3 is being completed the nested run does not select it, because it is not completed yet. This release refuses the step, and the task stays open:
+
+```
+$ walden task complete-all todo-app
+Summary: verification failed for task "3": command "command [\"sh\",\"-c\",\"walden verify todo-app --check\"]" exited with code 1 (expected 0): task 3 of todo-app is running its proof above this command, which would run that proof again: refused, nothing was run. Running above this command, outermost first: task 3 of todo-app in /tmp/work/demo. In the plan, remove the step or narrow it to walden verify todo-app --task <another task>
+Changed files:
+- .walden/specs/todo-app/tasks.md
+Completed tasks: 1, 2
+Current phase: tasks
+Next action: Fix failing proof for task 3 and rerun batch completion
+Exit code: 1
+```
+
+The answer is the same whatever tasks are completed or verified, so such a plan fails when it is first proven and not later.
+
+Take the plan that v0.16.1 completed, change one line of the code and commit it. With v0.16.1, in a Linux container with a limit on its processes, `walden verify todo-app` then started 43 more `walden` processes each second and held 373 after nine seconds, when it reached the limit. This release starts one nested command, which is refused, and ends in less than a tenth of a second:
+
+```
+$ walden verify todo-app
+verification failed for todo-app: 3
+Next action: Fix the failing proofs and rerun walden verify todo-app
+```
+
+In text `walden verify` names the task, as for any proof that fails. The `failure` of that task in `walden verify todo-app --json` carries the refusal and the chain.
+
+The remedy is a revision of the plan: remove the step, or narrow it to another task.
+
+```
+    - command: ["sh", "-c", "walden verify todo-app --task 1 --check"]
+```
+
+With that step the plan completes, and it is proven again as any other:
+
+```
+$ walden verify todo-app --all
+Summary: verification passed for todo-app: 3 task(s) re-proven, 0 skipped as verified
+Scope: feature: todo-app; guarantee: walden/evidence-integrity/v2
+Evidence:
+- 1: verified [binding=current code=current execution=supported]
+- 2: verified [binding=current code=current execution=supported]
+- 3: verified [binding=current code=current execution=supported]
+Exit code: 0
+```
+
+### What is refused, and what is not
+
+Walden hands every proof step and every environment probe it starts the variable `WALDEN_PROOF_CHAIN`: a JSON list of the proofs and probes running at that moment, outermost first. A command that runs proofs or probes reads the chain it starts from before it runs anything, and it is refused in four cases:
+
+- It would run the proof of a task that is in the chain: `walden task complete` and `walden verify --task` on that task; `walden verify` without `--task`, `walden task complete-all` and `walden adopt --apply` on the feature of that task. The third command of a cycle through two features is such a command.
+- It runs environment probes, and a probe of the same repository is in the chain.
+- The chain holds eight entries, the most Walden nests.
+- The variable holds a text that is not a chain.
+
+A refused command starts no process and writes no file. Its error names the task or the probe that is running, or the limit, and then the chain.
+
+Nothing else is refused. A proof can verify another feature, another task of its own feature with `--task`, or a repository in another directory whose features and tasks have the same names. `walden evidence status` runs no proof, so under a proof it answers as outside one. The commands that run neither proofs nor probes, among them `walden status`, `walden validate`, `walden release check` and `walden trace`, never read the chain.
+
+### A probe that launches Walden
+
+A probe recursed as a proof did. In `.walden/environment.md` of the same example, with its tasks completed:
+
+```
+- self: ["sh", "-c", "walden evidence status todo-app 2> ../probe.err"]
+```
+
+With v0.16.1, a probe that ran `walden evidence status` held 221 `walden` processes after half a second, at the limit of its container. This release runs the probe once. The nested command is refused, and its error, kept here in a file beside the repository, reads:
+
+```
+environment probe "self" of this repository started this command, which would run the probe again: refused, nothing was run. Running above this command, outermost first: probe self in /tmp/work/probe. Remove the Walden command from the probe in .walden/environment.md
+```
+
+The outer command answers, and reports the probe as one that failed:
+
+```
+$ walden evidence status todo-app
+Summary: evidence status for todo-app: 3 verified
+```
+
+```
+- 1: verified [binding=current code=current execution=supported]
+  profile drift: self: recorded "" → current "probe failed: exit 1"
+```
+
+### A stop reaches nested proofs
+
+Every step runs in a process group of its own, and the only signal a group received was the `SIGKILL` of its timeout. A Walden command started by a step died with that group and left the group of its own step running. `SIGINT`, `SIGTERM` or `SIGHUP` sent to Walden ended Walden and left the step running.
+
+Two copies of the example, in two repositories side by side. The last step of the outer plan verifies the inner repository, and a test of the inner repository hangs:
+
+```
+    - command: ["sh", "-c", "cd ../inner && walden verify todo-app --all"]
+      timeout: 5s
+```
+
+| What stops `walden verify` in the outer repository | v0.16.1 | This release |
+| --- | --- | --- |
+| The timeout of the step | fails at the timeout and names it; the test that hangs keeps running | the same failure at the timeout; nothing keeps running |
+| `SIGINT`, `SIGTERM` or `SIGHUP` | ends with 130, 143 or 129; the inner `walden` and the test that hangs keep running | ends with the same status, within a tenth of a second; nothing keeps running, and the ledger is as it was |
+
+A stop now has two stages: `SIGTERM` to the process group of the step, then `SIGKILL` to that group if something in it is still running after a grace period of four seconds. A Walden command that the step started receives the `SIGTERM`, stops its own step in the same way and then ends. Its grace period is half a second shorter for each command above it, so that it is done before the command above kills it. A stop holds its command for at most ten seconds.
+
+At a timeout the step fails, naming the timeout, as before. A stop signal is not a failure: no further step or probe starts, the proof that was running is recorded neither as passed nor as failed, and Walden prints no result and ends by the signal. An interrupted `walden verify` leaves the ledger as it was before the run. An interrupted `walden task complete-all` keeps the tasks it had completed, and an interrupted `walden adopt --apply` the features it had saved. A Walden started with `SIGHUP` or `SIGINT` ignored, as under `nohup`, keeps ignoring that signal.
+
+### The help, the references and the skill guide
+
+- The five commands that run proofs or probes say it in their help: three lines in `walden task complete`, `walden task complete-all`, `walden verify` and `walden adopt`, one in `walden evidence status`.
+- The CLI reference has a section, Running proofs, with the chain, the four refusals, the two stages and what stays outside them. The entry of `timeout:` in the spec format reference describes the stop.
+- The skill guide gains a rule under Proof Authoring: a step never launches, on the feature of its own task, a Walden command that runs proofs, unless `--task` names another task. The rule holds for every CLI: this one refuses the step, and an earlier one recurses.
+
+### The shipped example proves each criterion on its own
+
+The plan of `examples/todo-app-demo` has one proof step for each acceptance criterion, and each step names the criterion it covers. `walden trace todo-app` reads complete once the tasks are done, where it used to list six criteria without a proof. The wrapper `scripts/verify.sh` is gone, and each step runs one test of `tests/test_todo.sh` by name. The guide of the example leads from a clone to that trace, through a typo that breaks one command, and back. Under its opening paragraph the README shows the trace after the typo, and a test fails when the page or the guide shows what `walden trace` does not print.
+
+### What does not change
+
+- Outside a proof every command answers as before. On copies of 187 local portfolios that hold 6,004 features, documents only, `release check --json`, `adopt --json`, `evidence status --json` and `status --json` give the same exit status and the same bytes as v0.16.1: 12,382 commands.
+- A proof that launches Walden on another feature, on another task or on another repository runs as before. Among 326,960 proof steps of 17,686 plans in local portfolios, 451 launch a command that runs proofs or probes, and 6 of them would be refused: three plans, each in two copies of one repository.
+- A proof step that ends before its timeout runs as before, and the failure of a timeout reads as it did.
+- No command gains a flag, the JSON result and the ledger gain no field, and no evidence state is added.
+- The help of the other 27 commands and groups is as v0.16.1 printed it.
+
+### Limits
+
+- The chain travels in the environment. A step that clears its environment before it launches Walden, as `env -i`, `sudo` or a container do, hides it: a recursion through such a step is not seen, and only a limit on the processes of the container or of the host bounds it.
+- A stop does not reach a process that left the process group of its step: a daemon with a session of its own, a container, a shell job under `set -m`.
+- A Walden that is killed outright, by `SIGKILL` or by the memory killer of the kernel, leaves its proof running. So does `SIGQUIT`, and so does a nested Walden of v0.16.1 or earlier.
+- In a container whose process 1 collects no orphans, a stop can leave zombies. They run nothing, but each keeps its entry in the process table, and counts against a limit on processes, until the container ends. Run such a container with an init as process 1, such as `tini` or the `--init` flag of the container runtime.
+- A step that ignores `SIGTERM` holds its command for the grace period, four seconds outside a nest, where the kill used to be immediate.
+- Under eight nested proofs and probes a command that runs proofs or probes is refused, whatever it would run. The deepest nest among the plans counted above is three commands.
+- On Windows Walden controls no process, so a stop is as it was. The refusals do not depend on the platform, and they were not run on Windows.
+
+### Compatibility and distribution
+
+- **Breaking (proof execution contract):** a command that would run a proof already running above it is refused. A plan whose step verifies the feature of its own task no longer completes, and one that an earlier release completed fails at its next `walden verify`. Revise the plan: remove the step, or narrow it with `--task` to another task.
+- Proof steps and environment probes receive one more environment variable, `WALDEN_PROOF_CHAIN`. Walden sets it for what it starts: do not set it by hand.
+- JSON stays additive within `v0beta1`: no new field. The ledger keeps its schema version and its fields.
+- The skill guide gains one rule and still works with CLI v0.10.4 or newer. Update the binary and the guide independently: the guide with `npx skills update walden`.
+- Update the binary with `walden update` on supported systems. Windows users replace the executable from the release assets.
+
+### Verification
+
+- All ten tasks of the approved `proof-containment` specification re-proven against the release tree.
+- 28 new test functions in 14 files. The tests of the nests run the compiled binary two and three commands deep, and every fixture in which Walden launches Walden counts its depth and stops by itself. They were written first and run on the code as it was: without the refusal a cycle through two features went on to the depth where the fixture gives up, and without the stop the innermost step was still running after each of the three signals, for each of the five commands, and after a timeout.
+- Six temporary changes that each break one property, each in an isolated copy, each failed a test: a refusal that ignores the task, one that ignores the repository, `evidence status` treated as a command that runs proofs, a watch that also catches the signals ignored at the start, an end by exit status in place of the signal, and the same grace period at every depth.
+- With the compiled CLI, beside a v0.16.1 built from its tag, in a Linux container with a limit of 1,500 processes: the outputs above. In the same container, with an init as process 1 and with a process 1 that collects no orphans, a timeout stopped nests two and three commands deep, and each of the three signals a nest three commands deep, also with an innermost step that ignores `SIGTERM`. No process was left running, and after the signals the ledgers and the working trees were as before. Without an init the stops left 31 zombies, and nothing that runs.
+- With the compiled CLI on macOS, beside the released v0.16.1: the comparisons on the portfolios and on the help, under What does not change. The count of the plans is a reading of their `command:` lines: nothing was run.
+- `go vet ./...`, `go build ./...`, `go test ./...` and `go test -race ./...`, on macOS and, as the CI runs them, in a Linux container with Go 1.25.0, `dash` as `sh` and a user who is not root.
+- Not checked: Windows beyond the build and `go vet`.
+
 ## Walden v0.16.1
 
 Evidence follows the working tree when the Walden root is a subdirectory of its repository. The root is the directory that holds `.walden/`. It is usually the top level of a git repository. It can also be a directory of a larger one, as the example this repository ships, `examples/todo-app-demo`, is. Git reports the status of a working tree with paths from the top level, and the capture of the tree looked for those paths under the root. In a subdirectory it found none and passed over them, so the code identity was the one of the commit, whatever the tree held. The identity has been built this way since the evidence ledger exists, v0.8.0.
