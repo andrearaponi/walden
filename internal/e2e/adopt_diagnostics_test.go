@@ -33,7 +33,10 @@ func diagnosticsNativeCLI(t *testing.T) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	command := exec.CommandContext(ctx, "go", "build", "-o", binary, "./cmd/walden")
+	// Without the stamp of the checkout: on a release tag Go would stamp the
+	// binary with the tag, and Walden would report it as its version, apart
+	// from the version of the test process.
+	command := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", binary, "./cmd/walden")
 	command.Dir = root
 	if data, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build temporary CLI: %v\n%s", err, data)
