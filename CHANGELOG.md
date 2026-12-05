@@ -6,7 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-05
+
+### Fixed
+
+- **0.16.2 is published as 0.16.3.** The tag `v0.16.2` exists, and no release and no binary of it do: its release workflow stopped at a test, before it built anything. In a checkout that stands on a release tag Go stamps a binary built from source with the tag, and Walden reports the stamp as its version. An end-to-end test built the CLI that way and compared what it reported with records that its own process had written as a source build, so on the tag the version showed as a difference. The tests now build the CLI without the stamp of the checkout. Only tests change: 0.16.3 runs the code of 0.16.2, whose entry follows.
+
 ## [0.16.2] - 2026-12-05
+
+Tagged and not published: 0.16.3 publishes what follows.
 
 ### Changed
 
