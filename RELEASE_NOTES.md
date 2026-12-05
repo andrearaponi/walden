@@ -1,4 +1,39 @@
+## Walden v0.16.3
+
+This release publishes what v0.16.2 was meant to publish. The tag `v0.16.2` exists, and no release and no binary of it do: its release workflow stopped at a test, before it built anything. v0.16.3 runs the same code, and only tests differ. If you update from v0.16.1 or earlier, the notes of v0.16.2 below say what changes for you: a proof no longer runs inside itself, and a stop reaches the proofs that a proof started.
+
+### What stopped the release of v0.16.2
+
+The release workflow runs the suite in a checkout that stands on its tag. There Go stamps a binary built from source with the tag as the version of its module, and Walden reports that stamp as its version, as it does for a binary installed with `go install`. The end-to-end tests built the CLI that way and compared what it reported with records that the test process had written as a source build. On the tag one test saw the version as one more difference:
+
+```
+evidence status: task 1.1 drifts as [{Key:nested Recorded: Current:probe failed: exit 1} {Key:walden Recorded:dev Current:v0.16.2}], want [{Key:nested Recorded: Current:probe failed: exit 1}]
+```
+
+Anywhere else the test passed, on a pull request and on `main`, because there the stamp is not a release version. The CLI was right: a record made by a source build and read by v0.16.2 does differ in the version. The tests now build the CLI without the stamp of the checkout, and one of them says which version the CLI under test must report.
+
+### What does not change
+
+- Every command. The binaries built from this release and from the tag `v0.16.2` are the same bytes when both carry the same version, for the six targets of a release.
+- A binary installed with `go install github.com/andrearaponi/walden/cmd/walden@v0.16.2` runs the code of this release and reports `v0.16.2`.
+
+### Compatibility and distribution
+
+- What the notes of v0.16.2 say under Compatibility and distribution holds for this release, the breaking change of the proof execution contract included.
+- Update the binary with `walden update` on supported systems. Windows users replace the executable from the release assets.
+
+### Verification
+
+- All ten tasks of the approved `proof-containment` specification re-proven against the release tree.
+- The suite as the release workflow runs it, in a clean clone that stands on a release tag, in a Linux container with Go 1.25.0: before the correction the test failed there with the message above, and with it `go test ./...` passes.
+- The six binaries built from this release and from the tag `v0.16.2`, with the same version and the same flags, have the same checksums.
+- With the compiled CLI of this release, in a Linux container with a limit of 1,500 processes: the outputs that the notes of v0.16.2 quote, line for line.
+- `go vet ./...`, `go build ./...`, `go test ./...` and `go test -race ./...`, on macOS and, as the CI runs them, in a Linux container with Go 1.25.0, `dash` as `sh` and a user who is not root.
+- Not checked: Windows beyond the build and `go vet`.
+
 ## Walden v0.16.2
+
+Tagged and not published: the release workflow of this tag stopped at a test, and v0.16.3 publishes what follows.
 
 A proof no longer runs inside itself, and a stop reaches the proofs that a proof started. A proof step can launch Walden: a proof that runs `walden verify` on another feature stands on the proofs of that feature. Until this release nothing told a Walden command that a proof had started it, and two faults followed. A plan whose step verified the feature of its own task passed while that task was being completed; at the first `walden verify` after a change of the code every level started the next, and the recursion ended when the host ran out of processes. And a timeout or a stop signal ended one command and left the proof of a nested one running.
 
