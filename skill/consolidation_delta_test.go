@@ -53,6 +53,16 @@ var approvedGuideDelta = []guideReplacement{
 	{Old: "| `walden release check [<feature>] [--strict]` | Judge existing evidence and release blockers; never executes proofs or publishes. |",
 		New: "| `walden trace <feature> [--markdown]` | On CLI v0.16.0 or newer, list each acceptance criterion with the proof steps that cover it and their evidence state, and the holes: a criterion that no task names, a criterion that no proof step covers, a proof that is not standing. Read-only; `release check` still judges. `--markdown` prints a table for a pull request: run it after `walden verify <feature>`. |\n" +
 			"| `walden release check [<feature>] [--strict]` | Judge existing evidence and release blockers; never executes proofs or publishes. |"},
+	// Approved separately, with the feature that refuses a proof inside
+	// itself: no evaluation measured this rule. It asks for no command of a
+	// later CLI. Its anchor is the last rule of the list, whose text no
+	// other replacement touches, so that the delta reverts in any order.
+	{Old: "Do not disguise environment failures by weakening the approved proof.",
+		New: "Do not disguise environment failures by weakening the approved proof.\n" +
+			"7. **No proof inside itself:** a step never launches, on the feature of its own task, a Walden command that runs proofs " +
+			"(`walden verify`, `walden task complete`, `walden task complete-all`, `walden adopt --apply`), unless `--task` names another task. " +
+			"Such a step runs its own proof again from inside it: where `walden verify --help` says when the command is refused, the CLI refuses the step, " +
+			"and an earlier CLI recurses without end once the task is proven again."},
 }
 
 // applyGuideDelta applies the replacements, or reverts them, requiring each
