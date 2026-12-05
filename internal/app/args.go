@@ -175,6 +175,26 @@ var jsonFlag = flagSpec{Name: "--json", Description: "Emit machine-readable JSON
 // an empty test run.
 const emptyRunDetail = "A proof that passes while go test ran no test warns and keeps its exit code: assert the test by name with -v and expect_output."
 
+// selfProofRemedy is what a plan author changes when a step is refused.
+const selfProofRemedy = "in the plan, remove the step or narrow it to walden verify <feature> --task <another task>."
+
+// selfProofDetail is the help line of the commands that run proofs: one that
+// a proof step started is refused when it would run the proof of that step.
+const selfProofDetail = "Refused, running nothing, when a proof step started the command and the command would run the proof of that step's task again: " + selfProofRemedy
+
+// selfProofApplyDetail is the same line for adopt, which runs proofs only
+// with --apply.
+const selfProofApplyDetail = "--apply is refused, running nothing, when a proof step started the command and it would run the proof of that step's task again: " + selfProofRemedy
+
+// stopDetail and stopLimitsDetail are the help lines on what stops a running
+// proof and what does not.
+const stopDetail = "A timeout, or SIGINT, SIGTERM or SIGHUP sent to Walden, stops the running step and the proofs of the Walden commands it started: SIGTERM to its process group, then SIGKILL."
+const stopLimitsDetail = "A Walden killed outright leaves its proof running, and a step that clears its environment hides the running proofs from the Walden commands it starts."
+
+// probeRefusalDetail is the help line of evidence status, which runs probes
+// and no proof.
+const probeRefusalDetail = "Refused, running nothing, when an environment probe of the same repository started the command, which would run the probe again: remove the Walden command from the probe in .walden/environment.md."
+
 // unresolvedContentDetail is the help line of the review commands, which
 // refuse a document holding unresolved content.
 const unresolvedContentDetail = "An open [decision: …] marker or an HTML comment that never closes refuses the command, naming its body line: resolve the marker or close the comment, or quote it in a code span, a fenced block or a proof line of tasks.md."
@@ -285,14 +305,14 @@ var commandRegistry = []commandSpec{
 				Path:      "task complete",
 				Syntax:    "task complete <feature> <task-id> [--json]",
 				Summary:   "Run a task's proofs and mark it complete",
-				Details:   []string{emptyRunDetail},
+				Details:   []string{emptyRunDetail, selfProofDetail, stopDetail, stopLimitsDetail},
 				BoolFlags: []flagSpec{jsonFlag},
 			},
 			{
 				Path:      "task complete-all",
 				Syntax:    "task complete-all <feature> [--json]",
 				Summary:   "Complete all runnable tasks in order",
-				Details:   []string{emptyRunDetail},
+				Details:   []string{emptyRunDetail, selfProofDetail, stopDetail, stopLimitsDetail},
 				BoolFlags: []flagSpec{jsonFlag},
 			},
 		},
@@ -309,6 +329,9 @@ var commandRegistry = []commandSpec{
 			"A delivered task is not proven again, with or without --all, and --task refuses it.",
 			"On a tree without uncommitted changes outside .walden/, a run without --task also proves each completed delivery task that holds neither an attestation nor a pass that awaits adoption, and a pass attests it.",
 			"A recorded pass that awaits adoption, recorded before the plan declared the delivery, is left for walden adopt <feature>; only --task proves its task again.",
+			selfProofDetail,
+			stopDetail,
+			stopLimitsDetail,
 		},
 		BoolFlags: []flagSpec{
 			{Name: "--all", Description: "Re-prove every completed task, not just stale ones, except delivered tasks and passes that await adoption"},
@@ -329,6 +352,9 @@ var commandRegistry = []commandSpec{
 			"--apply seals as an attestation the recorded pass of a completed delivery task, without executing its proof, when the pass was recorded before the plan declared the delivery; the plan names each pass it can seal with the commit that holds its tree.",
 			"A pass is left unsealed when its execution provenance is not supported or its proof differs from the approved one in more than the declaration: --apply proves its task again.",
 			"A pass is also left unsealed when no commit among the last 200 reachable from HEAD holds its tree, or when its statements cannot be shown to read as they did: the pass stays, and walden verify <feature> --task <id> proves its task again.",
+			selfProofApplyDetail,
+			stopDetail,
+			stopLimitsDetail,
 		},
 		BoolFlags: []flagSpec{
 			{Name: "--apply", Description: "Execute the plan: seal absent fingerprints and recorded delivery passes, re-prove evidence"},
@@ -352,6 +378,7 @@ var commandRegistry = []commandSpec{
 					"An explanation is exact or withheld: when a record lacks a fact, names a commit that is not in this repository, or keeps facts that do not rebuild its code identity, the report says so and names no path or statement. Re-proving the task writes a record with the facts available then.",
 					"Text lists show the first 10 items and the number omitted; --json carries them whole.",
 					"A delivered task is reported with the commit it was attested on, marked when adoption sealed the attestation, and with no explanation of later changes; a completed delivery task without an attestation says why its recorded pass is not one and what attests it.",
+					probeRefusalDetail,
 				},
 				BoolFlags: []flagSpec{jsonFlag},
 			},

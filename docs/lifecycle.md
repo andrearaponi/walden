@@ -70,7 +70,7 @@ Every leaf task carries a proof — one or more steps in argv form, immune to sh
     covers: ["R1.AC1", "R1.AC2"]
 ```
 
-A step passes when its exit code matches (`expect_exit`, default `0`) and its output contains the declared pattern (`expect_output`). The skill requires a runner-appropriate anti-vacuity safeguard: native failure on no tests, structured results, or an output assertion. For Go, `-v` exposes the named PASS line and `-count=1` avoids cached execution, so a selector matching zero tests cannot satisfy this example. Every step runs under a timeout — declared, or a 10-minute default — and expiry kills the step's whole process group and fails the proof naming the exceeded budget. `covers` declares which acceptance criteria the proof demonstrates; the validator tracks proof coverage separately from task references.
+A step passes when its exit code matches (`expect_exit`, default `0`) and its output contains the declared pattern (`expect_output`). The skill requires a runner-appropriate anti-vacuity safeguard: native failure on no tests, structured results, or an output assertion. For Go, `-v` exposes the named PASS line and `-count=1` avoids cached execution, so a selector matching zero tests cannot satisfy this example. Every step runs under a timeout — declared, or a 10-minute default — and expiry stops the step's whole process group, with `SIGTERM` and then `SIGKILL`, and fails the proof naming the exceeded budget (see [Running proofs](reference/cli.md#running-proofs)). `covers` declares which acceptance criteria the proof demonstrates; the validator tracks proof coverage separately from task references.
 
 The same grammar serves two lanes with deliberately different contracts:
 

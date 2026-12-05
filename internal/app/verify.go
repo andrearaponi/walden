@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/output"
+	"github.com/andrearaponi/walden/internal/proofchain"
 	"github.com/andrearaponi/walden/internal/workflow"
 )
 
@@ -38,11 +38,21 @@ func runVerify(args []string, stdout io.Writer, stderr io.Writer) int {
 		return emitResult("verify", errorResult(fmt.Errorf("resolve working directory: %w", err)), jsonMode, stdout, stderr)
 	}
 
+	chain, err := enterChain(proofchain.Target{Root: root, Feature: chainFeature(positional[0]), Task: taskID, Proofs: true})
+	if err != nil {
+		return emitResult("verify", errorResult(err), jsonMode, stdout, stderr)
+	}
+	watch := watchStops()
+	ctx := chainContext(watch.ctx, chain)
+
 	var verifyResult workflow.VerifyResult
 	if taskID != "" {
-		verifyResult, err = workflow.VerifyTask(context.Background(), root, positional[0], taskID, check, commandRunner)
+		verifyResult, err = workflow.VerifyTask(ctx, root, positional[0], taskID, check, commandRunner)
 	} else {
-		verifyResult, err = workflow.Verify(context.Background(), root, positional[0], all, check, commandRunner)
+		verifyResult, err = workflow.Verify(ctx, root, positional[0], all, check, commandRunner)
+	}
+	if sig := watch.close(); sig != nil {
+		return endBySignal(sig)
 	}
 	if err != nil {
 		return emitResult("verify", errorResult(err), jsonMode, stdout, stderr)

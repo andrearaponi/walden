@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/andrearaponi/walden/internal/output"
+	"github.com/andrearaponi/walden/internal/proofchain"
 	"github.com/andrearaponi/walden/internal/workflow"
 )
 
@@ -42,7 +42,15 @@ func runEvidenceStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 		return emitResult("evidence-status", errorResult(fmt.Errorf("resolve working directory: %w", err)), jsonMode, stdout, stderr)
 	}
 
-	reading, err := workflow.ReadEvidence(context.Background(), root, positional[0])
+	chain, err := enterChain(proofchain.Target{Root: root})
+	if err != nil {
+		return emitResult("evidence-status", errorResult(err), jsonMode, stdout, stderr)
+	}
+	watch := watchStops()
+	reading, err := workflow.ReadEvidence(chainContext(watch.ctx, chain), root, positional[0])
+	if sig := watch.close(); sig != nil {
+		return endBySignal(sig)
+	}
 	if err != nil {
 		return emitResult("evidence-status", errorResult(err), jsonMode, stdout, stderr)
 	}

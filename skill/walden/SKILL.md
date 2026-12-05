@@ -208,6 +208,7 @@ Before presenting a task plan:
 4. **Bounded execution:** each step has a 10-minute default timeout. Declare a positive `timeout:` for a justified different budget, such as `timeout: 30m`. Expiry fails the step.
 5. **Declared coverage:** `covers:` names known asserted AC IDs, not a promise that the command is semantically sufficient. Inspect task-reference and proof-reference coverage separately.
 6. **Reproducible conditions:** use known inputs and relevant environment probes. Do not disguise environment failures by weakening the approved proof.
+7. **No proof inside itself:** a step never launches, on the feature of its own task, a Walden command that runs proofs (`walden verify`, `walden task complete`, `walden task complete-all`, `walden adopt --apply`), unless `--task` names another task. Such a step runs its own proof again from inside it: where `walden verify --help` says when the command is refused, the CLI refuses the step, and an earlier CLI recurses without end once the task is proven again.
 
 Commands are JSON argv arrays, executed without implicit shell interpretation. Pipes, redirects, and operators require an explicit shell, for example `command: ["sh", "-c", "test -d src && test -f src/main.go"]`. Use `expect_exit: 1` for a genuinely negative assertion. `expect_output` is a substring of combined output, not a regular expression. Multi-step proofs stop on the first failure.
 

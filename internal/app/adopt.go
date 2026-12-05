@@ -9,6 +9,7 @@ import (
 
 	"github.com/andrearaponi/walden/internal/adopt"
 	"github.com/andrearaponi/walden/internal/output"
+	"github.com/andrearaponi/walden/internal/proofchain"
 	"github.com/andrearaponi/walden/internal/workflow"
 )
 
@@ -56,7 +57,15 @@ func runAdopt(args []string, stdout io.Writer, stderr io.Writer) int {
 			printAdoptTaskFinish(stdout, feature, event)
 		}
 	}
-	report, err := adopt.ApplyWithOptions(context.Background(), root, featureName, commandRunner, options)
+	chain, err := enterChain(proofchain.Target{Root: root, Feature: chainFeature(featureName), Proofs: true})
+	if err != nil {
+		return emitResult("adopt", errorResult(err), jsonMode, stdout, stderr)
+	}
+	watch := watchStops()
+	report, err := adopt.ApplyWithOptions(chainContext(watch.ctx, chain), root, featureName, commandRunner, options)
+	if sig := watch.close(); sig != nil {
+		return endBySignal(sig)
+	}
 	if err != nil {
 		result := errorResult(err)
 		result.Adoption = adoptApplyResult(report).Adoption

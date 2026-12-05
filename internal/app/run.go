@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/andrearaponi/walden/internal/output"
+	"github.com/andrearaponi/walden/internal/proofchain"
 	"github.com/andrearaponi/walden/internal/repo"
 	"github.com/andrearaponi/walden/internal/shell"
 	"github.com/andrearaponi/walden/internal/spec"
@@ -752,7 +752,15 @@ func runTaskComplete(args []string, stdout io.Writer, stderr io.Writer) int {
 		return emitResult("task-complete", errorResult(fmt.Errorf("resolve working directory: %w", err)), jsonMode, stdout, stderr)
 	}
 
-	resultData, err := workflow.CompleteTask(context.Background(), root, featureName, positional[1], commandRunner)
+	chain, err := enterChain(proofchain.Target{Root: root, Feature: featureName, Task: positional[1], Proofs: true})
+	if err != nil {
+		return emitResult("task-complete", errorResult(err), jsonMode, stdout, stderr)
+	}
+	watch := watchStops()
+	resultData, err := workflow.CompleteTask(chainContext(watch.ctx, chain), root, featureName, positional[1], commandRunner)
+	if sig := watch.close(); sig != nil {
+		return endBySignal(sig)
+	}
 	if err != nil {
 		result := taskCompleteErrorResult(featureName, err)
 		if jsonMode {
@@ -801,7 +809,15 @@ func runTaskCompleteAll(args []string, stdout io.Writer, stderr io.Writer) int {
 		return emitResult("task-complete-all", errorResult(fmt.Errorf("resolve working directory: %w", err)), jsonMode, stdout, stderr)
 	}
 
-	resultData, err := workflow.CompleteAllTasks(context.Background(), root, featureName, commandRunner)
+	chain, err := enterChain(proofchain.Target{Root: root, Feature: featureName, Proofs: true})
+	if err != nil {
+		return emitResult("task-complete-all", errorResult(err), jsonMode, stdout, stderr)
+	}
+	watch := watchStops()
+	resultData, err := workflow.CompleteAllTasks(chainContext(watch.ctx, chain), root, featureName, commandRunner)
+	if sig := watch.close(); sig != nil {
+		return endBySignal(sig)
+	}
 	if err != nil {
 		result := taskCompleteAllErrorResult(featureName, resultData, err)
 		if jsonMode {

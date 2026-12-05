@@ -96,6 +96,10 @@ func ApplyWithOptions(ctx context.Context, root, featureName string, runner shel
 	report = ApplyReport{Scope: plan.Scope, Workload: &plan.Workload}
 	total := len(plan.Features)
 	for index, featurePlan := range plan.Features {
+		// A stop signal ends the run: no further feature is touched.
+		if err := workflow.Stopped(ctx); err != nil {
+			return report, err
+		}
 		featureStarted := now()
 		if options.FeatureStarted != nil {
 			options.FeatureStarted(featurePlan.Name, index+1, total)
@@ -155,6 +159,11 @@ func ApplyWithOptions(ctx context.Context, root, featureName string, runner shel
 				}
 			}
 			result, verifyErr := workflow.VerifyWithOptions(ctx, root, featurePlan.Name, false, false, runner, observation)
+			// The feature a stop signal arrived in is not reported: its run
+			// recorded nothing.
+			if err := workflow.Stopped(ctx); err != nil {
+				return report, err
+			}
 			adoption.Outcomes = result.Outcomes
 			adoption.Warnings = append(adoption.Warnings, result.Warnings...)
 			adoption.EvidencePersisted = result.EvidencePersisted

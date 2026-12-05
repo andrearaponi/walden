@@ -170,6 +170,10 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 	// the one that also keeps the commit and the differing paths. The
 	// post-proof captures only judge purity and stay identity-only.
 	initialCapture, initialOK := evidence.CaptureTree(ctx, identityRunner, root)
+	// A capture that a stop signal cut short is not a fact.
+	if err := Stopped(ctx); err != nil {
+		return VerifyResult{}, err
+	}
 	initial := initialCapture.Manifest
 	identity := ""
 	if initialOK {
@@ -221,6 +225,10 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 		if len(result.Outcomes) > 0 {
 			preCapture, preOK = evidence.CaptureTree(ctx, identityRunner, root)
 		}
+		// A stop signal ends the run: no further proof, no record, no write.
+		if err := Stopped(ctx); err != nil {
+			return result, err
+		}
 		pre := preCapture.Manifest
 		priorContamination := causeTask != ""
 		var policyProblems []string
@@ -253,13 +261,19 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 			}
 			started = options.Now()
 		}
-		run, proofErr := executeProof(ctx, runner, toExecutableTask(task))
+		run, proofErr := executeProof(proofContext(ctx, root, feature.Name, task.ID), runner, toExecutableTask(task))
+		if err := Stopped(ctx); err != nil {
+			return result, err
+		}
 		result.Warnings = append(result.Warnings, run.warnings...)
 		if options != nil {
 			duration := options.Now().Sub(started)
 			elapsed = &duration
 		}
 		post, postOK := evidence.CaptureManifest(ctx, identityRunner, root)
+		if err := Stopped(ctx); err != nil {
+			return result, err
+		}
 		var changed []string
 		if preOK && postOK {
 			changed = evidence.DiffPaths(pre, post)
@@ -383,6 +397,10 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 	}
 	if len(result.Open) > 0 {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("%d other completed task(s) not verified: %s", len(result.Open), formatBounded(result.Open)))
+	}
+	// Nothing of a stopped run is persisted.
+	if err := Stopped(ctx); err != nil {
+		return result, err
 	}
 	if !check && (len(result.Outcomes) > 0 || len(result.Pruned) > 0) {
 		for _, id := range result.Pruned {
