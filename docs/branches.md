@@ -70,20 +70,18 @@ walden status <feature>
 
 ## Avoid most of it
 
-- **Persist evidence in one place.** On a feature branch, prove the features you carry with `walden verify <feature> --check`: it runs the proofs and writes nothing. Persist with `walden verify <feature>` for the feature the branch owns, and on the integration branch after each merge. A ledger that only one branch writes does not conflict.
+- **Persist evidence in one place.** On a feature branch, prove the features you carry with `walden verify <feature> --check`: it runs the proofs and writes nothing. Persist with `walden verify <feature>` for the feature the branch owns, and with `walden verify` on the integration branch after each merge. A ledger that only one branch writes does not conflict.
 - **Revise an approved specification on one branch at a time.** Two approvals of one document always collide, like two migrations with the same number. A second branch that must revise it merges the first one, then revises on top of it.
 - **Keep a broad proof in one place.** A full test suite named in every task runs once per task whenever the feature is proven again, and again for every feature that names it. Give each task the narrow proof of its criteria, and keep the suite in one task, or in one feature that owns the regression baseline. In one portfolio of 21 features, four fifths of the time of a full re-prove went to two commands repeated across tasks.
 
 ## Prove again after the merge
 
-`walden verify` takes one feature per run:
-
 ```bash
-for dir in .walden/specs/*/; do
-  walden verify "$(basename "$dir")" || break
-done
+walden verify
 walden release check
 ```
+
+Without a feature name `walden verify` proves again, in one run, every completed task that is not verified in every feature, and binds every record to one code identity: the tree as it was before the first proof. A run that becomes contaminated, as when a proof changes a tracked file, starts no further proof and says where it stopped: remove the cause and run it again. Each ledger is saved when its feature has finished, so a run that is interrupted keeps what it had proven.
 
 Commit the refreshed ledgers as your project's policy says. [CI Integration](ci.md) shows where the persisting run and the report-only run belong in a pipeline.
 

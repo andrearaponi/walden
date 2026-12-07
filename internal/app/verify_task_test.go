@@ -164,7 +164,7 @@ func TestVerifyHelpListsTask(t *testing.T) {
 	}
 	help := stdout.String()
 	for _, want := range []string{
-		"verify <feature> [--all] [--check] [--task <id>] [--json]",
+		"verify [<feature>] [--all] [--check] [--task <id>] [--json]",
 		"--task <id>",
 		"Re-prove one completed task",
 		"--task re-proves one completed leaf task for a repair and leaves every other record as it is.",

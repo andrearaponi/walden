@@ -39,7 +39,10 @@ type VerifyResult struct {
 	Kept []KeptTask
 	// Left holds the tasks whose recorded pass awaits adoption: the run left
 	// their proofs alone.
-	Left              []string
+	Left []string
+	// NotRun holds the selected tasks whose proof a portfolio run did not
+	// start, because the run had become contaminated. A named run has none.
+	NotRun            []string
 	Pruned            []string
 	Warnings          []string
 	EvidencePersisted *bool
@@ -50,6 +53,44 @@ type KeptTask struct {
 	TaskID string
 	Commit string
 	Sealed bool
+}
+
+// The causes of a contamination.
+const (
+	// ContaminationProof: the proof of the task changed the working tree.
+	ContaminationProof = "proof-changed-tree"
+	// ContaminationBoundary: the working tree before the proof of the task
+	// differs from the tree the run last saw.
+	ContaminationBoundary = "tree-changed-before-proof"
+	// ContaminationIdentity: a code identity the proof of the task needed
+	// could not be captured.
+	ContaminationIdentity = "identity-unavailable"
+)
+
+// Contamination is where a run stopped vouching for the tree it proves on:
+// the first proof that changed it, the first proof before which it was found
+// changed, or the first proof around which no code identity could be captured.
+type Contamination struct {
+	Feature string
+	Task    string
+	Cause   string
+	Paths   []string
+}
+
+// Warning says where a portfolio run became contaminated, that it started no
+// further proof and that a new run is needed.
+func (c Contamination) Warning() string {
+	where := fmt.Sprintf("task %s of %s", c.Task, c.Feature)
+	var what string
+	switch c.Cause {
+	case ContaminationProof:
+		what = "proof side effects of " + where + " modified the repository: " + formatBounded(c.Paths)
+	case ContaminationBoundary:
+		what = "the working tree changed before the proof of " + where + ": " + formatBounded(c.Paths)
+	default:
+		what = "no code identity could be captured for the proof of " + where + ": restore usable Git"
+	}
+	return what + "; the run is contaminated and started no further proof: a new run is needed"
 }
 
 // VerifyTaskStart identifies an actual selected proof attempt.
@@ -161,23 +202,84 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 			return VerifyResult{}, err
 		}
 	}
+	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: options}
+	return run.prove(provable{feature: feature, tree: tree, ledger: ledger, current: current, leafs: leafs}, selection)
+}
+
+// provable is a feature whose documents allow execution, as a run reads it
+// when its turn comes.
+type provable struct {
+	feature spec.Feature
+	tree    spec.TaskTree
+	ledger  evidence.Document
+	current evidence.ChainFingerprints
+	leafs   []evidence.LeafTask
+}
+
+// verifyRun is what one invocation keeps across the proofs it runs: the tree
+// it started from, the last tree it saw and its first contamination. A named
+// run holds one feature. A portfolio run holds every feature of the root, so
+// the tree is captured once and a contamination spans the features.
+type verifyRun struct {
+	ctx     context.Context
+	root    string
+	check   bool
+	runner  shell.Runner
+	options *VerifyOptions
+	// contain is set by a portfolio run: once contaminated it starts no
+	// further proof, where a named run proves the rest and records it failed.
+	contain bool
+
+	captured       bool
+	initialCapture evidence.Capture
+	initialOK      bool
+	previous       evidence.Manifest
+	previousOK     bool
+	// proofs counts the proofs the run has executed.
+	proofs int
+	// cause is the first contamination of the run.
+	cause *Contamination
+}
+
+// initial is the capture of the tree the run started from, taken before the
+// first proof and once for the whole run.
+func (r *verifyRun) initial() (evidence.Capture, bool) {
+	if !r.captured {
+		// The pre-proof capture of each task is the one a record binds, so it
+		// is the one that also keeps the commit and the differing paths. The
+		// post-proof captures only judge purity and stay identity-only.
+		r.initialCapture, r.initialOK = evidence.CaptureTree(r.ctx, identityRunner, r.root)
+		r.previous, r.previousOK = r.initialCapture.Manifest, r.initialOK
+		r.captured = true
+	}
+	return r.initialCapture, r.initialOK
+}
+
+// contaminate keeps the first contamination of the run.
+func (r *verifyRun) contaminate(feature, task, cause string, paths []string) {
+	if r.cause == nil {
+		r.cause = &Contamination{Feature: feature, Task: task, Cause: cause, Paths: paths}
+	}
+}
+
+// prove selects and runs the proofs of one feature inside the run, and saves
+// its ledger.
+func (r *verifyRun) prove(p provable, selection verifySelection) (VerifyResult, error) {
+	ctx, root, check, runner, options := r.ctx, r.root, r.check, r.runner, r.options
+	feature, tree, ledger, current, leafs := p.feature, p.tree, p.ledger, p.current, p.leafs
 	profile, err := runProfile(ctx, root)
 	if err != nil {
 		return VerifyResult{}, err
 	}
 	evidence.ResolvePlans(ctx, identityRunner, root, feature, ledger, &current, "")
-	// The pre-proof capture of each task is the one a record binds, so it is
-	// the one that also keeps the commit and the differing paths. The
-	// post-proof captures only judge purity and stay identity-only.
-	initialCapture, initialOK := evidence.CaptureTree(ctx, identityRunner, root)
+	initialCapture, initialOK := r.initial()
 	// A capture that a stop signal cut short is not a fact.
 	if err := Stopped(ctx); err != nil {
 		return VerifyResult{}, err
 	}
-	initial := initialCapture.Manifest
 	identity := ""
 	if initialOK {
-		identity = initial.Digest()
+		identity = initialCapture.Manifest.Digest()
 	}
 	selected := map[string]bool{}
 	result := VerifyResult{Feature: feature.Name, Task: selection.task, Checked: check}
@@ -197,7 +299,14 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 		}
 	}
 	if len(selected) > 0 && !initialOK {
-		return VerifyResult{}, fmt.Errorf("verification requires a usable initial code identity; no proofs executed — restore usable Git and retry walden verify %s", feature.Name)
+		if !r.contain {
+			return VerifyResult{}, fmt.Errorf("verification requires a usable initial code identity; no proofs executed — restore usable Git and retry walden verify %s", feature.Name)
+		}
+		// A portfolio run without a tree to bind starts no proof and writes
+		// nothing: the feature and the ones after it are not run.
+		r.contaminate(feature.Name, choice.Run[0], ContaminationIdentity, nil)
+		result.NotRun = append([]string(nil), choice.Run...)
+		return result, nil
 	}
 	if selection.task == "" {
 		planIDs := map[string]bool{}
@@ -212,17 +321,21 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 		sort.Strings(result.Pruned)
 	}
 
-	previous, previousOK := initial, initialOK
-	causeTask := ""
-	var causePaths, poisoned []string
+	var poisoned []string
 	verifiedAt := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	position := 0
 	for _, task := range tree.LeafTasks() {
 		if !selected[task.ID] {
 			continue
 		}
+		// A task the run meets after its contamination costs no capture.
+		if r.contain && r.cause != nil {
+			result.NotRun = append(result.NotRun, task.ID)
+			continue
+		}
+		// A new capture precedes every proof but the first of the run.
 		preCapture, preOK := initialCapture, initialOK
-		if len(result.Outcomes) > 0 {
+		if r.proofs > 0 {
 			preCapture, preOK = evidence.CaptureTree(ctx, identityRunner, root)
 		}
 		// A stop signal ends the run: no further proof, no record, no write.
@@ -230,27 +343,31 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 			return result, err
 		}
 		pre := preCapture.Manifest
-		priorContamination := causeTask != ""
+		priorContamination := r.cause != nil
 		var policyProblems []string
 		if priorContamination {
 			poisoned = append(poisoned, task.ID)
-			policyProblems = append(policyProblems, fmt.Sprintf("verification contaminated by task %s; a new clean invocation is required", causeTask))
+			policyProblems = append(policyProblems, fmt.Sprintf("verification contaminated by task %s; a new clean invocation is required", r.cause.Task))
 		}
 		var boundaryPaths []string
-		if preOK && previousOK {
-			boundaryPaths = evidence.DiffPaths(previous, pre)
+		if preOK && r.previousOK {
+			boundaryPaths = evidence.DiffPaths(r.previous, pre)
 		}
 		if len(boundaryPaths) > 0 {
 			policyProblems = append(policyProblems, "code changed before this proof: "+formatBounded(boundaryPaths))
-			if causeTask == "" {
-				causeTask, causePaths = task.ID, boundaryPaths
-			}
+			r.contaminate(feature.Name, task.ID, ContaminationBoundary, boundaryPaths)
 		}
 		if !preOK {
 			policyProblems = append(policyProblems, "required pre-proof code identity unavailable")
-			if causeTask == "" {
-				causeTask = task.ID
-			}
+			r.contaminate(feature.Name, task.ID, ContaminationIdentity, nil)
+		}
+		if r.contain && r.cause != nil {
+			// A portfolio run starts no proof on a tree it cannot vouch for.
+			// The tree it found is the last it saw, so the states it reports
+			// for this feature are read against it.
+			r.previous, r.previousOK = pre, preOK
+			result.NotRun = append(result.NotRun, task.ID)
+			continue
 		}
 		position++
 		var started time.Time
@@ -280,15 +397,11 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 		}
 		if !postOK {
 			policyProblems = append(policyProblems, "required post-proof code identity unavailable")
-			if causeTask == "" {
-				causeTask = task.ID
-			}
+			r.contaminate(feature.Name, task.ID, ContaminationIdentity, nil)
 		}
 		if len(changed) > 0 {
 			policyProblems = append(policyProblems, fmt.Sprintf("working tree changed while task %s proof ran: modified paths: %s", task.ID, formatBounded(changed)))
-			if causeTask == "" {
-				causeTask, causePaths = task.ID, changed
-			}
+			r.contaminate(feature.Name, task.ID, ContaminationProof, changed)
 		}
 		facts := &evidence.ExecutionFacts{Origin: "verify", Policy: evidence.VerifyPolicy, Integrity: "pure", AssertionResult: evidence.ResultPassed}
 		if preOK {
@@ -309,7 +422,7 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 			facts.Integrity = "mutated"
 		}
 		if len(policyProblems) > 0 {
-			facts.CauseTask = causeTask
+			facts.CauseTask = r.cause.Task
 		}
 		facts.ChangedPaths = changed
 		if len(boundaryPaths) > 0 {
@@ -353,7 +466,8 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 		// Check mode uses the same in-memory ledger; only Save is suppressed.
 		ledger.Tasks[task.ID] = record
 		result.Outcomes = append(result.Outcomes, outcome)
-		previous, previousOK = post, postOK
+		r.previous, r.previousOK = post, postOK
+		r.proofs++
 		if options != nil && options.TaskFinished != nil {
 			options.TaskFinished(VerifyTaskFinish{
 				TaskID: task.ID, Index: position, Total: len(selected),
@@ -364,12 +478,17 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 			})
 		}
 	}
+	// A feature the run did not finish keeps its orphaned entries: the run
+	// writes to it only the records of the proofs that ran.
+	if len(result.NotRun) > 0 {
+		result.Pruned = nil
+	}
 	finalIdentity := ""
-	if previousOK {
-		finalIdentity = previous.Digest()
+	if r.previousOK {
+		finalIdentity = r.previous.Digest()
 	}
 	assessments := map[string]evidence.TaskEvidence{}
-	for _, entry := range evidence.Derive(ledger, current, finalIdentity, previousOK, leafs) {
+	for _, entry := range evidence.Derive(ledger, current, finalIdentity, r.previousOK, leafs) {
 		assessments[entry.TaskID] = entry
 		// A delivered task is not among the completed tasks that are not
 		// verified: nothing is left to prove for it.
@@ -384,10 +503,11 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 		result.Outcomes[i].CurrentIdentity = entry.CurrentIdentity
 		result.Outcomes[i].Assessment = entry
 	}
-	if causeTask != "" {
-		warning := "verification integrity unavailable after task " + causeTask
-		if len(causePaths) > 0 {
-			warning = "proof side effects modified the repository: " + formatBounded(causePaths)
+	// A portfolio run names its contamination once, for the whole run.
+	if !r.contain && r.cause != nil {
+		warning := "verification integrity unavailable after task " + r.cause.Task
+		if len(r.cause.Paths) > 0 {
+			warning = "proof side effects modified the repository: " + formatBounded(r.cause.Paths)
 		}
 		warning += "; run contamination remains until a new valid invocation"
 		if len(poisoned) > 0 {

@@ -17,11 +17,11 @@ The division of labor — [invariant #2](lifecycle.md#the-invariants) — maps d
 **Produce** (executes proofs, writes the ledger):
 
 ```bash
-walden verify <feature> --check    # report-only: re-proves, writes nothing — the PR gate
-walden verify <feature>            # persisting: refreshes evidence — the merge/main job
+walden verify --check    # report-only: re-proves every feature, writes nothing — the PR gate
+walden verify            # persisting: refreshes evidence — the merge/main job
 ```
 
-`--check` answers whether the selected proofs satisfy verification policy without persisting the ledger. It does not prevent command side effects or sandbox the proof. Mutation or an unavailable required identity rejects verification and contaminates later executions in that invocation. The persisting form belongs where its output can be committed — evidence documents are shared repository state, reviewed like the specs they prove, so a main-branch job that runs `verify` should commit the refreshed ledger (a dirty `.walden/` legitimately precedes its own commit and only warns at the gate; it blocks under `--strict`).
+Without a feature name the run goes through every feature in name order and binds every record to one code identity, captured before the first proof; name a feature to prove that one alone. `--check` answers whether the selected proofs satisfy verification policy without persisting the ledger. It does not prevent command side effects or sandbox the proof. Mutation or an unavailable required identity rejects verification: a run without a feature name then starts no further proof and exits `1`, as it does when a feature is failed, blocked or not run, and a run with a feature name contaminates its later executions. The persisting form belongs where its output can be committed — evidence documents are shared repository state, reviewed like the specs they prove, so a main-branch job that runs `verify` should commit the refreshed ledger (a dirty `.walden/` legitimately precedes its own commit and only warns at the gate; it blocks under `--strict`).
 
 Machines that run proofs should declare [environment probes](reference/spec-format.md#environmentmd): every record then carries the toolchain versions that produced it, and a later failure on a different machine diagnoses itself (`environment drift: go: recorded "go1.25.0" → current "go1.24.0"`).
 

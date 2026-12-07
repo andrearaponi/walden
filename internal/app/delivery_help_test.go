@@ -13,9 +13,11 @@ import (
 // records, which came later: a change to that help changes this text too.
 
 const deliveryVerifyHelp = `Usage:
-  walden verify <feature> [--all] [--check] [--task <id>] [--json]
+  walden verify [<feature>] [--all] [--check] [--task <id>] [--json]
       Re-prove completed tasks against the current code and refresh evidence
 
+  Without a feature name every feature under .walden/specs is verified in one run, in name order, on one code identity: --all and --check then apply to every feature, and --task needs a feature name.
+  A run without a feature name that becomes contaminated starts no further proof and leaves the rest as it was. It saves each ledger when its feature has finished, so an interrupted run keeps the features it finished.
   --task re-proves one completed leaf task for a repair and leaves every other record as it is.
   Refused, running nothing, with --all, when repeated or empty, or for an id that is not a completed leaf task.
   It proves nothing about the feature: release check still judges every task, so finish with walden verify <feature>.
