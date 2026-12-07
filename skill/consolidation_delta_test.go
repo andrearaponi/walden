@@ -63,6 +63,13 @@ var approvedGuideDelta = []guideReplacement{
 			"(`walden verify`, `walden task complete`, `walden task complete-all`, `walden adopt --apply`), unless `--task` names another task. " +
 			"Such a step runs its own proof again from inside it: where `walden verify --help` says when the command is refused, the CLI refuses the step, " +
 			"and an earlier CLI recurses without end once the task is proven again."},
+	// Approved separately, for CLI v0.17.0: no evaluation measured this row.
+	// It comes after the row of walden verify <feature>, whose text no other
+	// replacement touches, so that the delta reverts in any order.
+	{Old: "| `walden verify <feature>` | Re-prove completed tasks whose evidence is no longer verified. |",
+		New: "| `walden verify <feature>` | Re-prove completed tasks whose evidence is no longer verified. |\n" +
+			"| `walden verify` | On CLI v0.17.0 or newer, re-prove every feature in one run, on one code identity: for a checkpoint on the whole portfolio, after a merge or before a release. " +
+			"A run that becomes contaminated starts no further proof. Work on one feature keeps to `walden verify <feature>`. |"},
 }
 
 // applyGuideDelta applies the replacements, or reverts them, requiring each

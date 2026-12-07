@@ -140,6 +140,15 @@ func TestUsageCommandsBlock(t *testing.T) {
 	}
 	want = strings.Replace(want, releaseCheck, traceUsageLines+releaseCheck, 1)
 
+	// The run without a feature name, added since: the line of verify holds
+	// the name as optional.
+	const verifyBefore = "  verify <feature> [--all] [--check] [--task <id>] [--json]\n"
+	const verifyAfter = "  verify [<feature>] [--all] [--check] [--task <id>] [--json]\n"
+	if strings.Count(want, verifyBefore) != 1 {
+		t.Fatal("the recorded block does not hold the line of verify exactly once")
+	}
+	want = strings.Replace(want, verifyBefore, verifyAfter, 1)
+
 	var stdout, stderr bytes.Buffer
 	if code := Run([]string{"--help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("--help exited %d: %s", code, stderr.String())
@@ -152,9 +161,9 @@ func TestUsageCommandsBlock(t *testing.T) {
 	}
 
 	// One line for evidence status, saying that the report explains what
-	// changed; the two lines of trace; the line of every other command as
-	// v0.14.4 printed it.
+	// changed; the two lines of trace; the feature name of verify as
+	// optional; the line of every other command as v0.14.4 printed it.
 	if got := usage[start:end]; got != want {
-		t.Errorf("the commands block differs from the block of v0.14.4 with the line of evidence status replaced and the lines of trace added, %s", firstDifference(got, want))
+		t.Errorf("the commands block differs from the block of v0.14.4 with the line of evidence status replaced, the lines of trace added and the feature name of verify optional, %s", firstDifference(got, want))
 	}
 }

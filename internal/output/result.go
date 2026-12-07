@@ -47,14 +47,17 @@ type Result struct {
 	LeftForAdoption []string `json:"left_for_adoption,omitempty"`
 	// CurrentTree is what the current code identity is made of: the commit
 	// and the paths that differ from it. Only `evidence status` sets it.
-	CurrentTree   *evidence.CurrentTree `json:"current_tree,omitempty"`
-	Scope         *evidence.Scope       `json:"scope,omitempty"`
-	Update        *UpdateStatus         `json:"update,omitempty"`
-	Release       *ReleaseStatus        `json:"release,omitempty"`
-	Adoption      *AdoptionStatus       `json:"adoption,omitempty"`
-	Waiver        *WaiverStatus         `json:"waiver,omitempty"`
-	Consolidation *ConsolidationStatus  `json:"consolidation,omitempty"`
-	Content       string                `json:"content,omitempty"`
+	CurrentTree *evidence.CurrentTree `json:"current_tree,omitempty"`
+	Scope       *evidence.Scope       `json:"scope,omitempty"`
+	Update      *UpdateStatus         `json:"update,omitempty"`
+	Release     *ReleaseStatus        `json:"release,omitempty"`
+	Adoption    *AdoptionStatus       `json:"adoption,omitempty"`
+	// Verification is the result of a portfolio run of verify: a run with a
+	// feature name reports its tasks in Evidence and holds none.
+	Verification  *VerificationStatus  `json:"verification,omitempty"`
+	Waiver        *WaiverStatus        `json:"waiver,omitempty"`
+	Consolidation *ConsolidationStatus `json:"consolidation,omitempty"`
+	Content       string               `json:"content,omitempty"`
 	// Trace is the report of `walden trace`: the statements of a feature
 	// with the proof steps that cover them, the leaves of its plan and the
 	// holes. Only that command sets it.
@@ -125,6 +128,46 @@ type ReleaseInput struct {
 type WaiverStatus struct {
 	Reason string   `json:"reason"`
 	Tasks  []string `json:"tasks"`
+}
+
+// VerificationStatus is the JSON output view of a portfolio run of verify:
+// what the run did with every feature of the portfolio, in name order.
+type VerificationStatus struct {
+	ElapsedMS int64                 `json:"elapsed_ms"`
+	Features  []VerificationFeature `json:"features"`
+	// Contamination is where the run stopped starting proofs, absent for a
+	// run that stayed pure.
+	Contamination *VerificationContamination `json:"contamination,omitempty"`
+}
+
+// VerificationFeature is one feature of a portfolio run with its outcome:
+// proven, failed, nothing-to-verify, blocked or not-run. Its task entries
+// are those a run with the feature name reports, each with its duration.
+type VerificationFeature struct {
+	Feature string `json:"feature"`
+	Outcome string `json:"outcome"`
+	// Reason says what blocks a blocked feature.
+	Reason   string           `json:"reason,omitempty"`
+	Evidence []EvidenceStatus `json:"evidence,omitempty"`
+	Skipped  int              `json:"skipped"`
+	// NotRun lists the selected tasks whose proof the run did not start.
+	NotRun          []string       `json:"not_run,omitempty"`
+	Kept            []KeptDelivery `json:"kept,omitempty"`
+	LeftForAdoption []string       `json:"left_for_adoption,omitempty"`
+	// EvidencePersisted is absent when nothing was to be saved.
+	EvidencePersisted *bool `json:"evidence_persisted,omitempty"`
+	// ElapsedMS is present when a proof of the feature ran.
+	ElapsedMS *int64 `json:"elapsed_ms,omitempty"`
+}
+
+// VerificationContamination names the proof at which a portfolio run became
+// contaminated, with its cause: proof-changed-tree, tree-changed-before-proof
+// or identity-unavailable.
+type VerificationContamination struct {
+	Feature string   `json:"feature"`
+	Task    string   `json:"task"`
+	Cause   string   `json:"cause"`
+	Paths   []string `json:"paths,omitempty"`
 }
 
 // AdoptionStatus is the JSON output view of a brownfield adoption plan or run.
@@ -504,6 +547,8 @@ func PrintText(w io.Writer, result Result) {
 		}
 	}
 
+	printVerification(w, result.Verification)
+
 	if result.Release != nil {
 		_, _ = fmt.Fprintln(w, "Release:")
 		if result.Release.Scope != nil {
@@ -563,6 +608,58 @@ func PrintText(w io.Writer, result Result) {
 	PrintWarnings(w, result.Warnings)
 
 	_, _ = fmt.Fprintf(w, "Exit code: %d\n", result.ExitCode)
+}
+
+// printVerification renders the result of a portfolio run of verify: one line
+// per feature with its outcome and, under it, what a run with the feature
+// name reports for it.
+func printVerification(w io.Writer, status *VerificationStatus) {
+	if status == nil {
+		return
+	}
+	_, _ = fmt.Fprintln(w, "Verification:")
+	_, _ = fmt.Fprintf(w, "Verification elapsed: %d ms\n", status.ElapsedMS)
+	for _, feature := range status.Features {
+		_, _ = fmt.Fprintf(w, "- %s: %s", feature.Feature, feature.Outcome)
+		// The numbers of a feature the run selected in.
+		if len(feature.Evidence) > 0 || feature.Skipped > 0 {
+			failed := 0
+			for _, entry := range feature.Evidence {
+				if entry.Passed != nil && !*entry.Passed {
+					failed++
+				}
+			}
+			_, _ = fmt.Fprintf(w, " re-proven=%d failed=%d skipped=%d", len(feature.Evidence)-failed, failed, feature.Skipped)
+		}
+		if feature.Reason != "" {
+			_, _ = fmt.Fprintf(w, " (%s)", feature.Reason)
+		}
+		if feature.ElapsedMS != nil {
+			_, _ = fmt.Fprintf(w, " elapsed=%d ms", *feature.ElapsedMS)
+		}
+		_, _ = fmt.Fprintln(w)
+		if feature.EvidencePersisted != nil && !*feature.EvidencePersisted {
+			_, _ = fmt.Fprintln(w, "  evidence not persisted; task results describe this attempt only")
+		}
+		printEvidenceWithRunDetails(w, feature.Evidence, "  ", true)
+		if len(feature.NotRun) > 0 {
+			_, _ = fmt.Fprintf(w, "  not run: %s\n", strings.Join(feature.NotRun, ", "))
+		}
+		if len(feature.Kept) > 0 {
+			kept := make([]string, 0, len(feature.Kept))
+			for _, task := range feature.Kept {
+				entry := task.TaskID + " at " + task.Commit
+				if task.Sealed {
+					entry += " (sealed by adoption)"
+				}
+				kept = append(kept, entry)
+			}
+			_, _ = fmt.Fprintf(w, "  kept as delivered: %s\n", strings.Join(kept, ", "))
+		}
+		if len(feature.LeftForAdoption) > 0 {
+			_, _ = fmt.Fprintf(w, "  left for adoption: %s — walden adopt %s\n", strings.Join(feature.LeftForAdoption, ", "), feature.Feature)
+		}
+	}
 }
 
 // PrintWarnings renders the warnings section of a text result, or nothing when

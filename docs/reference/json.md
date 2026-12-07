@@ -51,7 +51,7 @@ Task evidence views use a shared ordered entry shape. It appears under `result.e
 | `profile` | object | Recorded diagnostic execution profile. |
 | `profile_drift` | array | `{key, recorded, current}` diagnostic differences when probes were run. |
 | `profile_legacy` | bool | Recorded profile is absent; this alone does not establish the record's age or execution policy. |
-| `elapsed_ms` | integer | Measured proof-attempt duration in adoption apply; absent from planning, historical read views and ordinary verify output. |
+| `elapsed_ms` | integer | Measured proof-attempt duration in adoption apply and in a `verify` run without a feature name; absent from planning, historical read views and a `verify` run with a feature name. |
 | `explanation` | object | `evidence status` only: what changed since the record was written. See [Explanations](#explanations-evidence-status---json). |
 | `recorded_duration_ms` | integer | `evidence status` only: how long the recorded execution took, the sum of its steps. Omitted when the record has no step or a step without a measurement: absence is never reported as zero. Not `elapsed_ms`, which times a current attempt. |
 | `delivery` | bool | `true` when the plan declares the task's proof as a delivery proof. Omitted for a regression proof. |
@@ -82,7 +82,7 @@ A record that holds a readable attestation is judged through it, after `pending`
 
 Other fields for these tasks:
 
-- `verify --json` adds two fields to `result`: `kept`, `{task_id, commit, sealed}` for each delivered task the run did not prove again, and `left_for_adoption`, the ids of the tasks whose recorded pass awaits adoption. Each is omitted when empty. Neither kind of task has an entry in `result.evidence`, which lists the tasks the run proved.
+- `verify --json` adds two fields to `result`: `kept`, `{task_id, commit, sealed}` for each delivered task the run did not prove again, and `left_for_adoption`, the ids of the tasks whose recorded pass awaits adoption. Each is omitted when empty. Neither kind of task has an entry in `result.evidence`, which lists the tasks the run proved. A run without a feature name gives the three lists for each feature, in `result.verification.features[]`.
 - `task status --json`, `task start --json` and `task complete --json`: `task.proof` is `delivery` for a task that declares it, and omitted for a task that holds a regression proof.
 - `release check --json` adds `delivery_only` to each feature, and `adopt --json` adds `sealable_passes`, `sealed_passes` and `unsealed_passes`: see [Certification](#certification-release-check---json) and [Adoption](#adoption-adopt---json).
 
@@ -167,7 +167,62 @@ Scope is reported at `result.scope` for verify, `result.adoption.scope` for adop
 }
 ```
 
-`kind` is `feature` for a named selection, `portfolio` for an unqualified portfolio request, or `task` for `verify --task`, which adds the selected id in `tasks`, a field every other scope omits. Feature names are sorted. A selected-task pass says nothing about the other tasks, and `warnings` names those not verified. A selected-feature pass is not a repository-wide certificate; the kernel does not silently remove features based on age, guessed obsolescence or missing fingerprints.
+`kind` is `feature` for a named selection, `portfolio` for an unqualified portfolio request, or `task` for `verify --task`, which adds the selected id in `tasks`, a field every other scope omits. `verify` reports `portfolio` for a run without a feature name, with every feature of the root in `features`. Feature names are sorted. A selected-task pass says nothing about the other tasks, and `warnings` names those not verified. A selected-feature pass is not a repository-wide certificate; the kernel does not silently remove features based on age, guessed obsolescence or missing fingerprints.
+
+## Portfolio verification (`verify --json`)
+
+`walden verify` without a feature name reports its run under `result.verification`. A run with a feature name gains none of these fields: it keeps reporting its tasks in `result.evidence`, `result.kept` and `result.left_for_adoption`, which a run without a feature name leaves out.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `verification.elapsed_ms` | integer | Measured duration of the run. |
+| `verification.features[]` | list | Every feature of the portfolio, in name order. |
+| `…features[].feature` | string | Its name. |
+| `…features[].outcome` | string | `proven`, `failed`, `nothing-to-verify`, `blocked` or `not-run`. |
+| `…features[].reason` | string | What blocks a blocked feature. Absent otherwise. |
+| `…features[].evidence[]` | list | Each task proven again: the entry a named run gives, with `elapsed_ms`. Absent when no proof of the feature ran. |
+| `…features[].skipped` | integer | Tasks skipped as verified. `0` for a feature the run did not select in. |
+| `…features[].not_run[]` | list of strings | Selected tasks whose proof was not started. Absent when every selected proof ran. |
+| `…features[].kept[]`, `…features[].left_for_adoption[]` | lists | As `result.kept` and `result.left_for_adoption` of a named run. |
+| `…features[].evidence_persisted` | boolean | `true` when the ledger was saved, `false` when it could not be. Absent when nothing was to be saved, as with `--check`. |
+| `…features[].elapsed_ms` | integer | Measured duration of the feature. Present when a proof of it ran. |
+| `verification.contamination` | object | `feature`, `task`, `cause` and `paths` of the first contamination. Absent in a run that stayed pure. |
+
+The outcome of a feature is one of five. `proven`: every proof the run selected in the feature ran and was accepted, and there was at least one. `nothing-to-verify`: the run reached the feature and selected no task in it. `failed`: a proof of the feature ran and was not accepted. `blocked`: the feature could not be verified for a cause that is not the result of a proof, given in `reason`: the error a run with its name gives, or the ledger that could not be saved, with `evidence_persisted: false`. `not-run`: the run ended before it reached the feature, or before it had run every proof it selected in it. Where two apply, the first of `blocked`, `failed` and `not-run` holds. The exit code is `0` when every feature is `proven` or `nothing-to-verify`, and `1` otherwise.
+
+`contamination.cause` is `proof-changed-tree` when the proof of the task changed the tree, `tree-changed-before-proof` when the tree was found changed before the proof of the task, which was not started, and `identity-unavailable` when a code identity that the proof of the task needed could not be captured; the last has no `paths`. A contaminated run starts no further proof: the features it did not finish are `not-run`, the records of the tasks it did not run are as they were, and one warning names the contamination.
+
+`result.warnings` holds each warning of a feature with the name of the feature in front, the removal of orphaned entries included. `result.scope.kind` is `portfolio`. Durations are measured intervals in integer milliseconds, reported for the run, for each feature whose proofs ran and for each proof: a task that was skipped, kept, left or not run has none, and none of the three reaches a ledger, which keeps the step durations of each record as before. JSON mode emits one envelope and no progress line. Example excerpt of a run that a proof of the first feature contaminated (binding, profile and execution fields omitted):
+
+```json
+{
+  "elapsed_ms": 147,
+  "features": [
+    {
+      "feature": "billing",
+      "outcome": "failed",
+      "evidence": [
+        {"task_id": "1.1", "state": "stale-code", "passed": true, "elapsed_ms": 3},
+        {"task_id": "1.2", "state": "failed", "passed": false, "failure": "verification policy: working tree changed while task 1.2 proof ran: modified paths: src.txt", "elapsed_ms": 3}
+      ],
+      "skipped": 0,
+      "not_run": ["1.3"],
+      "evidence_persisted": true,
+      "elapsed_ms": 147
+    },
+    {"feature": "checkout", "outcome": "not-run", "skipped": 0},
+    {"feature": "search", "outcome": "not-run", "skipped": 0}
+  ],
+  "contamination": {
+    "feature": "billing",
+    "task": "1.2",
+    "cause": "proof-changed-tree",
+    "paths": ["src.txt"]
+  }
+}
+```
+
+The first task was accepted and reads `stale-code`: its record holds for the tree the run started from, which the second proof changed.
 
 ## Certification (`release check --json`)
 

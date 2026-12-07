@@ -81,6 +81,7 @@ Use commands for mechanics; use `walden --help` and command help for syntax deta
 | `walden task complete-all <feature>` | Complete an explicitly authorized runnable batch; stop on the first failure. |
 | `walden evidence status <feature>` | Inspect derived evidence and environment differences; executes diagnostic profile probes. |
 | `walden verify <feature>` | Re-prove completed tasks whose evidence is no longer verified. |
+| `walden verify` | On CLI v0.17.0 or newer, re-prove every feature in one run, on one code identity: for a checkpoint on the whole portfolio, after a merge or before a release. A run that becomes contaminated starts no further proof. Work on one feature keeps to `walden verify <feature>`. |
 | `walden verify <feature> --all` | Force every completed task's proof to run, including currently verified tasks. |
 | `walden verify <feature> --check` | Report without persisting the ledger; add `--all` to force all completed proofs. |
 | `walden verify <feature> --task <id>` | On CLI v0.14.2 or newer, re-prove one completed leaf task after a targeted repair; `release check` still judges every task, so finish with `walden verify <feature>`. |
