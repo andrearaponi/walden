@@ -1,3 +1,142 @@
+## Walden v0.17.0
+
+`walden verify` without a feature name verifies every feature of the portfolio in one run, on one code identity. The command took one feature per run, so proving a portfolio again, after a merge or before a release, was a loop of runs. Each run captured the tree it found: a proof of one feature could change what the next was verified against, and nothing that happened between two runs was seen. A run with a feature name is unchanged.
+
+### One run, one code identity
+
+On a scratch repository with three features, after a merge that changed `go.mod` and left every record `stale-code`:
+
+```
+$ walden verify
+verifying billing (1/3) task 1.1 (1/2): starting proof
+  billing task 1.1: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying billing (1/3) task 1.2 (2/2): starting proof
+  billing task 1.2: execution accepted, assertion=passed, integrity=pure, elapsed=6 ms
+verifying checkout (2/3) task 1.1 (1/2): starting proof
+  checkout task 1.1: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying checkout (2/3) task 1.2 (2/2): starting proof
+  checkout task 1.2: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying search (3/3) task 1.1 (1/2): starting proof
+  search task 1.1: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying search (3/3) task 1.2 (2/2): starting proof
+  search task 1.2: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+Summary: verification passed for the portfolio of 3 feature(s): 3 proven, 0 failed, 0 blocked, 0 not run, 0 with nothing to verify; tasks: 6 re-proven, 0 failed, 0 skipped as verified
+Scope: portfolio: billing, checkout, search; guarantee: walden/evidence-integrity/v2
+Verification:
+Verification elapsed: 290 ms
+- billing: proven re-proven=2 failed=0 skipped=0 elapsed=106 ms
+  - 1.1: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+  - 1.2: verified [binding=current code=current execution=supported] passed=true elapsed=6 ms assertion=passed integrity=pure
+- checkout: proven re-proven=2 failed=0 skipped=0 elapsed=92 ms
+  - 1.1: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+  - 1.2: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+- search: proven re-proven=2 failed=0 skipped=0 elapsed=92 ms
+  - 1.1: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+  - 1.2: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+Exit code: 0
+```
+
+Every feature under `.walden/specs/` is verified in name order, each with the selection that `walden verify <feature>` makes for it when its turn comes: the completed tasks that are not verified, or every one with `--all`. The tree is captured once, before the first proof, and every record the run writes is bound to that identity: after a pure run no task it proved is `stale-code`, where in a loop of named runs a proof of one feature can change the tree the next is verified against. `--check` runs the same proofs and writes nothing, `--task` needs a feature name, and each environment probe runs once for the whole run. Two lines frame each proof, as in `walden adopt --apply`, and the result gives the duration of the run, of each feature whose proofs ran and of each proof. Run again on the same tree, the command proves nothing: the three features read `nothing-to-verify` and the six tasks are skipped as verified.
+
+### A contaminated run starts no further proof
+
+In the same repository, the first proof of checkout now also writes to `go.mod`, as `go mod tidy` can:
+
+```
+$ walden verify
+verifying billing (1/3) task 1.1 (1/2): starting proof
+  billing task 1.1: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying billing (1/3) task 1.2 (2/2): starting proof
+  billing task 1.2: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying checkout (2/3) task 1.1 (1/2): starting proof
+  checkout task 1.1: execution rejected, assertion=passed, integrity=mutated, elapsed=5 ms
+    verification policy: working tree changed while task 1.1 proof ran: modified paths: go.mod
+Summary: verification failed for the portfolio of 3 feature(s): 1 proven, 1 failed, 0 blocked, 1 not run, 0 with nothing to verify; tasks: 2 re-proven, 1 failed, 0 skipped as verified
+Scope: portfolio: billing, checkout, search; guarantee: walden/evidence-integrity/v2
+Verification:
+Verification elapsed: 158 ms
+- billing: proven re-proven=2 failed=0 skipped=0 elapsed=92 ms
+  - 1.1: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+  - 1.2: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+- checkout: failed re-proven=0 failed=1 skipped=0 elapsed=65 ms
+  - 1.1: failed (verification policy: working tree changed while task 1.1 proof ran: modified paths: go.mod) [binding=current code=stale execution=rejected] passed=false elapsed=5 ms assertion=passed integrity=mutated cause=1.1 changed=go.mod
+    code-stale: recorded and current code identities differ
+    execution-rejected: recorded verification policy violation: mutated
+    proof-failed: recorded proof outcome is not passed
+  not run: 1.2
+- search: not-run
+Next action: Remove the cause of the contamination and rerun walden verify
+Warnings:
+- proof side effects of task 1.1 of checkout modified the repository: go.mod; the run is contaminated and started no further proof: a new run is needed
+Exit code: 1
+```
+
+Three things contaminate a run: a proof that changed the tree, a tree found changed before a proof, and a code identity that could not be captured. From there the run starts no further proof, in the feature where it happened and in the ones after it. It saves the records of the proofs that ran, names the feature and the task where it became contaminated with the paths that changed, lists the tasks and the features it did not run and leaves their records as they were. With `go.mod` restored, the next `walden verify` skips the two tasks of billing and proves the four others. A proof that fails without changing the tree contaminates nothing, and the remaining proofs run, as in a run with a feature name.
+
+### Five outcomes, one exit status
+
+Each feature ends with one of five outcomes:
+
+- `proven`: every proof the run selected in it ran and was accepted.
+- `nothing-to-verify`: the run selected no task in it, as in a feature whose completed tasks are all verified or whose specification is still being written.
+- `failed`: a proof ran and was not accepted.
+- `blocked`: the feature could not be verified for a cause that is not the result of a proof, such as documents that do not allow execution while its plan holds a completed task. The result gives the cause, and the run goes on to the next feature.
+- `not-run`: the run ended before it had run every proof it selected in the feature.
+
+The run exits `0` when every feature is `proven` or `nothing-to-verify`, also with tasks kept as delivered or left for adoption, and `1` when a feature is `failed`, `blocked` or `not-run`. In text mode a run that exits `1` prints its whole result on stderr, after the progress lines on stdout.
+
+### Saved feature by feature, one envelope in JSON
+
+The ledger of a feature is saved when its proofs have finished, not at the end of the run. `SIGINT`, `SIGTERM` or `SIGHUP` ends the run as it ends a named run, by the signal and without a result: the features it had finished keep their records, and the feature it was interrupted in records nothing.
+
+`--json` emits one envelope and no progress line. The block `result.verification` holds the duration of the run, every feature with its outcome, its task entries, its counts and its duration, and the contamination when there is one. Each task entry is the one a named run gives, with the duration of its proof in `elapsed_ms`. The JSON reference, `docs/reference/json.md`, lists the fields.
+
+### What one run saves
+
+The run executes every proof it selects, so the proofs take the time they took before: a command that several tasks or features repeat runs each time. What one run saves is the environment probes and the process starts that the loop repeated for each feature. On a scratch portfolio of 47 features with two tasks each, on macOS:
+
+| State of the portfolio | `walden verify` | Loop of 47 named runs of v0.16.3 |
+| --- | --- | --- |
+| The 94 tasks to prove | 7.6 to 8.0 s, 846 git processes | 7.6 to 7.9 s, 846 git processes |
+| Every task verified | 0.06 to 0.08 s, 5 git processes | 2.2 to 2.3 s, 235 git processes |
+
+The pages on parallel branches and on CI use the run. `docs/branches.md` proves the portfolio again after a merge with `walden verify` and then `walden release check`, where it showed a loop. `docs/ci.md` shows `walden verify --check` as the report-only job of a pull request and `walden verify` as the job that persists the evidence.
+
+### The skill guide lists the run
+
+The command table of the skill guide gains one row for `walden verify` without a feature name, under the condition CLI v0.17.0 or newer. It names the occasion, a checkpoint on the whole portfolio after a merge or before a release, says that a run which becomes contaminated starts no further proof, and keeps `walden verify <feature>` for work on one feature.
+
+### What does not change
+
+- A run with a feature name: arguments, order of effects, records, text, JSON and exit status. Its one change is the error for more than one name, which now reads `verify takes at most one feature name`.
+- The ledger: no field, no mark of the run and no schema version. A portfolio run writes the records that a loop of named runs writes, and v0.16.3 reads them.
+- The help of every other command. `walden --help` shows the feature name of `verify` as optional, and `walden verify --help` gains two lines.
+- `walden adopt --apply` keeps its loop of features, with a capture for each.
+
+### Limits
+
+- A task the run accepted before a contamination is recorded on the tree captured before the first proof. It reads `stale-code` for as long as the change that contaminated the run stays in the tree.
+- Proofs still run one at a time, and a step that several tasks repeat runs once for each.
+- A feature whose documents do not allow execution, with a completed task in its plan, is `blocked` and fails the run, which goes on to the next feature and names the cause.
+
+### Compatibility and distribution
+
+- No breaking change: a form of `walden verify` that was refused now runs, and a run with a feature name is unchanged apart from the text of the error for more than one name.
+- JSON stays additive within `v0beta1`: one new block, `result.verification`, set only by the run without a feature name. That run reports the scope kind `portfolio`, with every feature of the root.
+- The ledger schema is unchanged, and ledgers written by this release are read by v0.16.3.
+- The skill guide gains one row and still works with CLI v0.10.4 or newer. Update the binary and the guide independently.
+- Update the binary with `walden update` on supported systems. Windows users replace the executable from the release assets.
+
+### Verification
+
+- All fourteen tasks of the approved `verify-portfolio` specification re-proven against the release tree, and `walden release check verify-portfolio` certifies the feature at the release commit.
+- 27 new test functions in twelve files. 21 were seen failing before their code was written. One is a control that passes before and after, and the five end-to-end tests of the run passed once written, on the engine and the command that the earlier tests had driven.
+- 32 temporary changes, each in an isolated copy: 31 failed a test. The other, a stopped run that goes on to the later features, changes nothing that can be observed, because the engine checks the stop before each proof.
+- With the compiled CLI of this release: the outputs above, on a repository it took from `walden repo init` to completed tasks; 62 of 66 help invocations print what v0.16.3 prints, and the other four are `walden --help` and `walden verify --help`, with `-h` too; 34 named invocations on scratch portfolios, passing, failing, refused and with a proof that changes the tree, give the same text, JSON and exit status as v0.16.3 and write the same ledgers, the times, the durations and the version in the profile aside; the timings above.
+- The steps of the CI on a clean clone, in a Linux container with `dash` as `sh` and a user who is not root, on Go 1.25.0: `go vet ./...`, `go test ./...`, `go test -race ./...`, the build and the demo smoke. On macOS, `go vet ./...` and `go test ./...`, also under the race detector and under a proof chain of one entry.
+- In a clean clone that stands on a local tag `v0.17.0`, with Go 1.25.0 and no `GOFLAGS`: a plain build reports `v0.17.0`, `go test ./...` passes, `go vet` passes for Linux and Windows, and the six release targets build.
+- Not checked: Windows beyond the build and `go vet`. A run without a feature name on a portfolio with real proofs: the scratch portfolios hold 3 to 47 features whose steps check a file or append a line to one.
+
 ## Walden v0.16.3
 
 This release publishes what v0.16.2 was meant to publish. The tag `v0.16.2` exists, and no release and no binary of it do: its release workflow stopped at a test, before it built anything. v0.16.3 runs the same code, and only tests differ. If you update from v0.16.1 or earlier, the notes of v0.16.2 below say what changes for you: a proof no longer runs inside itself, and a stop reaches the proofs that a proof started.

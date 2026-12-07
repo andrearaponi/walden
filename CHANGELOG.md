@@ -6,9 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
 ### Added
 
 - **`walden verify` without a feature name verifies every feature in one run.** The command took one feature per run, so proving a portfolio again was a loop of runs. Each run captured the tree it found: a proof of one feature could change what the next was verified against, and nothing that happened between two runs was seen. Without a feature name the run now goes through every feature under `.walden/specs/` in name order, with the selection a named run makes for each when its turn comes, and binds every record it writes to one code identity, captured before the first proof. A run that becomes contaminated, by a proof that changed the tree, by a tree found changed before a proof or by a code identity that could not be captured, starts no further proof: it saves the records of the proofs that ran, lists the tasks and the features it did not run, leaves their records as they were and exits `1`. Each feature ends as `proven`, `failed`, `nothing-to-verify`, `blocked` or `not-run`, under `result.verification` with `--json`, and the run reports its duration, the one of each feature whose proofs ran and the one of each proof. Each ledger is saved when its feature has finished, so an interrupted run keeps the features it finished. `--all` and `--check` apply to every feature, and `--task` needs a feature name. The run executes every proof it selects, so the proofs take the time they took before: what one run saves is the probes and the process starts that the loop repeated for each feature. A run with a feature name is unchanged, apart from the error for more than one name, which now reads `verify takes at most one feature name`.
+- **The guide lists the portfolio run.** Its command table names `walden verify` with no feature for CLI v0.17.0 or newer: a checkpoint on the whole portfolio, after a merge or before a release. A run that becomes contaminated starts no further proof, and work on one feature keeps to `walden verify <feature>`. The guide still supports v0.10.4 or newer compatible releases: update the binary and the guide independently.
 
 ## [0.16.3] - 2026-12-05
 
