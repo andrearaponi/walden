@@ -64,6 +64,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.0"
+          check-latest: true
+
+      # The body of a release keeps at most 125,000 characters: it holds the
+      # notes of its own version, the section of RELEASE_NOTES.md headed by
+      # the tag, and the step fails when there is none.
+      - name: Extract the notes of this release
+        run: go run ./tools/releasenotes "${GITHUB_REF_NAME}" RELEASE_NOTES.md > release-body.md
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -79,4 +91,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
-          body_path: RELEASE_NOTES.md
+          body_path: release-body.md
