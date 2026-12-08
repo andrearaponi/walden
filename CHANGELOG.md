@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+### Fixed
+
+- **The body of a GitHub release holds the notes of its own version.** The release workflow published the whole `RELEASE_NOTES.md` as the body of every release. From v0.17.0 the file is longer than the 125,000 characters GitHub keeps there, and the body of v0.17.0 was cut in the middle of a word. The workflow now publishes the section of `RELEASE_NOTES.md` headed by the tag, and stops before publishing when no section has that heading or the section is longer than the limit.
+
 ## [0.17.0] - 2026-12-07
 
 ### Added
