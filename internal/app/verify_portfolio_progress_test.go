@@ -19,7 +19,11 @@ func TestVerifyPortfolioProgress(t *testing.T) {
 	// holds a verified task before a stale one, delta has nothing to prove,
 	// and alpha and gamma hold two stale tasks each.
 	root := chdirContract(t)
-	timed := strings.ReplaceAll(releasableTasks, `command: ["sh", "-c", "true"]`, "command: [\"sh\", \"-c\", \"true\"]\n        timeout: 10ms")
+	timed := ownCommands("alpha", releasableTasks)
+	for _, id := range []string{"1.1", "1.2"} {
+		command := `command: ["sh", "-c", "true", "alpha ` + id + `"]`
+		timed = strings.Replace(timed, command, command+"\n        timeout: 10ms", 1)
+	}
 	writeRawFeatureFile(t, root, "alpha", "requirements.md", releasableRequirements)
 	writeRawFeatureFile(t, root, "alpha", "design.md", releasableDesign)
 	writeRawFeatureFile(t, root, "alpha", "tasks.md", timed)
@@ -28,7 +32,7 @@ func TestVerifyPortfolioProgress(t *testing.T) {
 		integrityMustCLI(t, "review", "approve", "alpha", "--phase", phase)
 	}
 	for _, name := range []string{"beta", "delta", "gamma"} {
-		addReleasableFeature(t, root, name)
+		addOwnCommandsFeature(t, root, name)
 	}
 	gitify(t, root)
 	for _, name := range []string{"alpha", "beta", "gamma"} {

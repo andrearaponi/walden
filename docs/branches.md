@@ -72,7 +72,7 @@ walden status <feature>
 
 - **Persist evidence in one place.** On a feature branch, prove the features you carry with `walden verify <feature> --check`: it runs the proofs and writes nothing. Persist with `walden verify <feature>` for the feature the branch owns, and with `walden verify` on the integration branch after each merge. A ledger that only one branch writes does not conflict.
 - **Revise an approved specification on one branch at a time.** Two approvals of one document always collide, like two migrations with the same number. A second branch that must revise it merges the first one, then revises on top of it.
-- **Keep a broad proof in one place.** A full test suite named in every task runs once per task whenever the feature is proven again, and again for every feature that names it. Give each task the narrow proof of its criteria, and keep the suite in one task, or in one feature that owns the regression baseline. In one portfolio of 21 features, four fifths of the time of a full re-prove went to two commands repeated across tasks.
+- **Keep a broad proof in one place.** A full test suite named in every task runs once per task whenever a run that names the feature proves it again, and again for every feature that names it; `walden task complete` and `walden adopt --apply` repeat it the same way. A run without a feature name does not: it executes a repeated command once and lends its result to the later steps. Give each task the narrow proof of its criteria, and keep the suite in one task, or in one feature that owns the regression baseline. In one portfolio of 21 features, four fifths of the time of a full re-prove went to two commands repeated across tasks.
 
 ## Prove again after the merge
 

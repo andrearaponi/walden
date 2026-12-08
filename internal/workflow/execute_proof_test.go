@@ -27,7 +27,7 @@ func expectOutputTask(expect string) ExecutableTask {
 func TestExecuteProofCapturesStepOutcomes(t *testing.T) {
 	runner := testutil.NewFakeRunner(testutil.Response{Stdout: "ok  \tpkg\t0.1s\n", ExitCode: 0})
 
-	run, err := executeProof(context.Background(), runner, expectOutputTask(""))
+	run, err := executeProof(context.Background(), runner, expectOutputTask(""), nil)
 	if err != nil {
 		t.Fatalf("executeProof returned error: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestExecuteProofCapturesStepOutcomes(t *testing.T) {
 func TestExecuteProofPassesWhenOutputContainsExpectation(t *testing.T) {
 	runner := testutil.NewFakeRunner(testutil.Response{Stdout: "ok  \tpkg\t0.1s\n", ExitCode: 0})
 
-	if _, err := executeProof(context.Background(), runner, expectOutputTask("ok  ")); err != nil {
+	if _, err := executeProof(context.Background(), runner, expectOutputTask("ok  "), nil); err != nil {
 		t.Fatalf("expectation unexpectedly failed: %v", err)
 	}
 }
@@ -63,7 +63,7 @@ func TestExecuteProofFailsVacuousRuns(t *testing.T) {
 	// vacuous pass expect_output exists to catch.
 	runner := testutil.NewFakeRunner(testutil.Response{Stdout: "ok  \tpkg\t0.1s [no tests to run]\n", ExitCode: 0})
 
-	_, err := executeProof(context.Background(), runner, expectOutputTask("--- PASS: TestX"))
+	_, err := executeProof(context.Background(), runner, expectOutputTask("--- PASS: TestX"), nil)
 	if err == nil {
 		t.Fatal("vacuous proof passed despite the output expectation")
 	}
@@ -75,7 +75,7 @@ func TestExecuteProofFailsVacuousRuns(t *testing.T) {
 func TestExecuteProofStopsAtExitMismatchBeforeOutputCheck(t *testing.T) {
 	runner := testutil.NewFakeRunner(testutil.Response{Stderr: "build failed", ExitCode: 2})
 
-	run, err := executeProof(context.Background(), runner, expectOutputTask("ok"))
+	run, err := executeProof(context.Background(), runner, expectOutputTask("ok"), nil)
 	if err == nil {
 		t.Fatal("exit mismatch accepted")
 	}

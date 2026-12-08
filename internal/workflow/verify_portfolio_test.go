@@ -335,28 +335,6 @@ func TestPortfolioProvesEveryFeatureInOrder(t *testing.T) {
 			t.Errorf("with every task verified: the probe ran %d times in all and %d proofs ran, want 2 and 0", probes, len(idle.Calls()))
 		}
 	})
-
-	t.Run("a command that tasks and features repeat runs each time", func(t *testing.T) {
-		root := t.TempDir()
-		overrideIdentityRunner(t, identityYielding(identityBefore))
-		for _, name := range []string{"one", "two"} {
-			// Every task of both features declares the same command.
-			setupApprovedFeature(t, root, name, strings.ReplaceAll(strings.ReplaceAll(portfolioPlan(name, 2, false), "./"+name+"/pkg1", "./shared"), "./"+name+"/pkg2", "./shared"))
-			if _, err := CompleteAllTasks(context.Background(), root, name, passingRunner(2)); err != nil {
-				t.Fatalf("complete %s: %v", name, err)
-			}
-		}
-		overrideIdentityRunner(t, identityYielding(identityAfter))
-		runner := passingRunner(4)
-		result, err := VerifyPortfolio(context.Background(), root, false, false, runner, PortfolioOptions{})
-		if err != nil {
-			t.Fatalf("the portfolio run: %v", err)
-		}
-		if got, want := proofTargets(runner), []string{"./shared", "./shared", "./shared", "./shared"}; !reflect.DeepEqual(got, want) {
-			t.Fatalf("proofs ran as %v, want %v", got, want)
-		}
-		requireOutcomes(t, "the run", result, "one=proven", "two=proven")
-	})
 }
 
 func TestPortfolioReadsStatesAtTheTurn(t *testing.T) {

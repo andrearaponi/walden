@@ -71,6 +71,18 @@ type StepResult struct {
 	ActualExit   int      `json:"actual_exit"`
 	OutputDigest string   `json:"output_digest"`
 	DurationMS   *int64   `json:"duration_ms,omitempty"`
+	// ReusedFrom names the step whose execution this step took in a
+	// portfolio run, instead of starting its command. Such a step has no
+	// duration of its own. Absent when the step executed.
+	ReusedFrom *StepOrigin `json:"reused_from,omitempty"`
+}
+
+// StepOrigin names a step of a portfolio run that executed its command: its
+// feature, its task and its position in the proof of that task, from 1.
+type StepOrigin struct {
+	Feature string `json:"feature"`
+	Task    string `json:"task"`
+	Step    int    `json:"step"`
 }
 
 // Profile is the execution environment captured when a record was produced:

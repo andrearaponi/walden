@@ -83,7 +83,7 @@ func TestExecuteProofReportsEmptySteps(t *testing.T) {
 	run := func(t *testing.T, task ExecutableTask, responses ...testutil.Response) (proofRun, error) {
 		t.Helper()
 		runner := testutil.NewFakeRunner(responses...)
-		result, err := executeProof(context.Background(), runner, task)
+		result, err := executeProof(context.Background(), runner, task, nil)
 		if got := len(runner.Calls()); got != len(responses) {
 			t.Fatalf("the proof ran %d commands, want the %d it declares", got, len(responses))
 		}
@@ -156,7 +156,7 @@ func TestEmptyRunWarningText(t *testing.T) {
 	gone := stepOf("go", "test", "-run", "TestGone", "./gone")
 	runner := testutil.NewFakeRunner(testutil.Response{Stdout: testedPackageLine}, testutil.Response{Stdout: emptyPackageLine})
 
-	result, err := executeProof(context.Background(), runner, proofOf(kept, gone))
+	result, err := executeProof(context.Background(), runner, proofOf(kept, gone), nil)
 	if err != nil {
 		t.Fatalf("the proof must pass: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestEmptyRunDeclaredIntent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := testutil.NewFakeRunner(testutil.Response{Stdout: tc.output})
-			result, err := executeProof(context.Background(), runner, proofOf(tc.step))
+			result, err := executeProof(context.Background(), runner, proofOf(tc.step), nil)
 			if err != nil {
 				t.Fatalf("the step must pass: %v", err)
 			}

@@ -16,14 +16,46 @@ import (
 	"github.com/andrearaponi/walden/internal/shell"
 )
 
+// ownCommands gives each of the two leaves of a plan a command of its own,
+// which names its feature and its task. A portfolio run executes a command
+// once and lends the result to the identical steps of later tasks, so a
+// double that answers each start in turn reaches the step an answer is
+// written for only where no two tasks share a command.
+func ownCommands(name, tasks string) string {
+	for _, id := range []string{"1.1", "1.2"} {
+		tasks = strings.Replace(tasks, `command: ["sh", "-c", "true"]`, `command: ["sh", "-c", "true", "`+name+` `+id+`"]`, 1)
+	}
+	return tasks
+}
+
+// addOwnCommandsFeature is addReleasableFeature with a command of its own in
+// each task.
+func addOwnCommandsFeature(t *testing.T, root, name string) {
+	t.Helper()
+	addFeatureWithPlan(t, root, name, ownCommands(name, releasableTasks))
+}
+
+// ownMarkerWarning is markerWarning for a task of such a feature: the
+// warning quotes the command.
+func ownMarkerWarning(feature, id string) string {
+	return strings.Replace(markerWarning(id), `["sh","-c","true"]`, `["sh","-c","true","`+feature+` `+id+`"]`, 1)
+}
+
 // stalePortfolioRepo enters a committed repository whose features hold the
-// completed leaves 1.1 and 1.2 each, and then changes the tree: every record
-// is stale.
+// completed leaves 1.1 and 1.2 each, every leaf with a command of its own,
+// and then changes the tree: every record is stale.
 func stalePortfolioRepo(t *testing.T, names ...string) string {
+	t.Helper()
+	return stalePortfolioOf(t, func(name string) string { return ownCommands(name, releasableTasks) }, names...)
+}
+
+// stalePortfolioOf is stalePortfolioRepo with the plan that plan gives for
+// each feature.
+func stalePortfolioOf(t *testing.T, plan func(name string) string, names ...string) string {
 	t.Helper()
 	root := chdirContract(t)
 	for _, name := range names {
-		addReleasableFeature(t, root, name)
+		addFeatureWithPlan(t, root, name, plan(name))
 	}
 	gitify(t, root)
 	for _, name := range names {
@@ -285,7 +317,7 @@ func TestVerifyPortfolioResult(t *testing.T) {
 		// on the tree the run finds, and a-draft is the feature that walden
 		// feature init makes. alpha and gamma hold an orphaned entry each.
 		root := stalePortfolioRepo(t, "alpha", "beta")
-		addReleasableFeature(t, root, "gamma")
+		addOwnCommandsFeature(t, root, "gamma")
 		completeReleasableFeature(t, "gamma")
 		integrityMustCLI(t, "feature", "init", "a-draft")
 		orphans := []string{addOrphanEntry(t, root, "alpha"), addOrphanEntry(t, root, "gamma")}
@@ -297,7 +329,7 @@ func TestVerifyPortfolioResult(t *testing.T) {
 			}
 			return stepPassed
 		})
-		warning := markerWarning("1.1")
+		warning := ownMarkerWarning("alpha", "1.1")
 		const summary = "verification passed for the portfolio of 4 feature(s): 2 proven, 0 failed, 0 blocked, 0 not run, 2 with nothing to verify; tasks: 4 re-proven, 0 failed, 2 skipped as verified"
 		before := waldenFiles(t, root)
 
@@ -437,7 +469,7 @@ func TestVerifyPortfolioResult(t *testing.T) {
 			}
 			return stepPassed
 		}
-		warning := markerWarning("1.1")
+		warning := ownMarkerWarning("alpha", "1.1")
 		const summary = "verification failed for the portfolio of 2 feature(s): 1 proven, 1 failed, 0 blocked, 0 not run, 0 with nothing to verify; tasks: 3 re-proven, 1 failed, 0 skipped as verified" + checkSuffix
 		before := waldenFiles(t, root)
 
@@ -514,7 +546,7 @@ func TestVerifyPortfolioResult(t *testing.T) {
 		root := chdirContract(t)
 		names := []string{"e-not-run", "c-proven", "d-failed", "b-blocked"}
 		for _, name := range names {
-			addReleasableFeature(t, root, name)
+			addOwnCommandsFeature(t, root, name)
 		}
 		gitify(t, root)
 		for _, name := range names {
@@ -627,12 +659,12 @@ func TestVerifyPortfolioResult(t *testing.T) {
 		root := chdirContract(t)
 		writeRawFeatureFile(t, root, "alpha", "requirements.md", releasableRequirements)
 		writeRawFeatureFile(t, root, "alpha", "design.md", releasableDesign)
-		writeRawFeatureFile(t, root, "alpha", "tasks.md", strings.ReplaceAll(releasableTasks, "- [ ]", "- [x]"))
+		writeRawFeatureFile(t, root, "alpha", "tasks.md", strings.ReplaceAll(ownCommands("alpha", releasableTasks), "- [ ]", "- [x]"))
 		for _, phase := range []string{"requirements", "design", "tasks"} {
 			integrityMustCLI(t, "review", "open", "alpha", "--phase", phase)
 			integrityMustCLI(t, "review", "approve", "alpha", "--phase", phase)
 		}
-		addReleasableFeature(t, root, "beta")
+		addOwnCommandsFeature(t, root, "beta")
 		gitify(t, root)
 		completeReleasableFeature(t, "beta")
 		staleTree(t, root)
@@ -701,7 +733,7 @@ func TestVerifyPortfolioResult(t *testing.T) {
 		// The delivery task 1.1 of subdirectory-demo is attested, its task
 		// 1.2 and the two of zeta are verified.
 		top, root := layoutRepo(t, "pkg/app", subdirectoryTasks, passingFiles)
-		addReleasableFeature(t, root, "zeta")
+		addOwnCommandsFeature(t, root, "zeta")
 		integrityMustCLI(t, "task", "complete", subdirectoryFeature, "1.1")
 		integrityMustCLI(t, "task", "complete", subdirectoryFeature, "1.2")
 		completeReleasableFeature(t, "zeta")
@@ -787,7 +819,7 @@ func TestVerifyPortfolioKeepsAndLeaves(t *testing.T) {
 		// Task 1.1 of markers is delivered at the commit, its task 1.2 and
 		// the two of zeta are verified.
 		root, head := deliveredStatusRepo(t)
-		addReleasableFeature(t, root, "zeta")
+		addOwnCommandsFeature(t, root, "zeta")
 		completeReleasableFeature(t, "zeta")
 		steps := passingRunner(t)
 		kept := []any{map[string]any{"task_id": "1.1", "commit": head, "sealed": false}}
@@ -856,7 +888,7 @@ func TestVerifyPortfolioKeepsAndLeaves(t *testing.T) {
 		// Task 1.1 of markers passed before the plan declared its proof as
 		// a delivery proof; its task 1.2 and the two of zeta are verified.
 		root, _ := awaitingAdoptionRepo(t, true)
-		addReleasableFeature(t, root, "zeta")
+		addOwnCommandsFeature(t, root, "zeta")
 		completeReleasableFeature(t, "zeta")
 		steps := passingRunner(t)
 

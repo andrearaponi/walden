@@ -155,9 +155,16 @@ func gitify(t *testing.T, root string) {
 
 func addReleasableFeature(t *testing.T, root, name string) {
 	t.Helper()
+	addFeatureWithPlan(t, root, name, releasableTasks)
+}
+
+// addFeatureWithPlan writes an approved feature that holds the releasable
+// requirements and design, and tasks as its plan.
+func addFeatureWithPlan(t *testing.T, root, name, tasks string) {
+	t.Helper()
 	writeStatusFeatureFile(t, root, name, "requirements.md", releasableRequirements)
 	writeStatusFeatureFile(t, root, name, "design.md", releasableDesign)
-	writeStatusFeatureFile(t, root, name, "tasks.md", releasableTasks)
+	writeStatusFeatureFile(t, root, name, "tasks.md", tasks)
 
 	var stdout, stderr bytes.Buffer
 	for _, phase := range []string{"requirements", "design", "tasks"} {

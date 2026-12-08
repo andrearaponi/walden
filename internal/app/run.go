@@ -37,8 +37,29 @@ var commandUsages = buildCommandUsages()
 
 var commandRunner shell.Runner = shell.NewExecRunner()
 
+// noteRoot notes the working directory, which is the root of every command,
+// in the files that a portfolio run above this command listed. Outside a
+// step of such a run it reads the environment and does nothing else. A note
+// that cannot be written is a warning: the command goes on.
+func noteRoot(stderr io.Writer) {
+	if os.Getenv(proofchain.RootsVar) == "" {
+		return
+	}
+	root, err := os.Getwd()
+	if err == nil {
+		err = proofchain.NoteRoot(root)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "warning: cannot tell the portfolio run above this command that it runs here: %v\n", err)
+	}
+}
+
 // Run executes the root CLI flow for the current argument list.
 func Run(args []string, stdout io.Writer, stderr io.Writer) int {
+	// A command started under a step of a portfolio run first tells that
+	// run where it runs: the run lends the execution of no step that
+	// started Walden on its root. Outside such a step nothing is listed.
+	noteRoot(stderr)
 	// The execution profile records which CLI produced each evidence record;
 	// the version lives here and workflow cannot import upward.
 	workflow.RecordingVersion = effectiveVersion()
