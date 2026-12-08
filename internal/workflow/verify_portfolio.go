@@ -55,6 +55,12 @@ type PortfolioResult struct {
 	// that stayed pure.
 	Contamination *Contamination
 	Elapsed       time.Duration
+	// Reused counts the steps that took the result of an execution made for
+	// an earlier task of the run, instead of starting their command.
+	Reused int
+	// ReuseUnavailable says why the run executed every step: it could not
+	// make the directory of its note files. It is empty otherwise.
+	ReuseUnavailable string
 }
 
 // PortfolioTaskStart identifies a proof that is about to start, with the
@@ -75,11 +81,24 @@ type PortfolioTaskFinish struct {
 	VerifyTaskFinish
 }
 
+// PortfolioStepReuse is the observation of a step that took the result of an
+// earlier execution, with the position of its feature among the features of
+// the run.
+type PortfolioStepReuse struct {
+	Feature      string
+	FeatureIndex int
+	FeatureTotal int
+	VerifyStepReuse
+}
+
 // PortfolioOptions configures observation, never selection or policy.
 type PortfolioOptions struct {
 	TaskStarted  func(PortfolioTaskStart)
 	TaskFinished func(PortfolioTaskFinish)
-	Now          func() time.Time
+	// StepReused observes a reuse when it happens, between the start and
+	// the end of the proof of its task.
+	StepReused func(PortfolioStepReuse)
+	Now        func() time.Time
 }
 
 // VerifyPortfolio proves every feature of the root in one run: in name order,
@@ -103,6 +122,16 @@ func VerifyPortfolio(ctx context.Context, root string, all, check bool, runner s
 	result := PortfolioResult{Checked: check}
 	observation := &VerifyOptions{Now: now}
 	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: observation, contain: true}
+	// The run executes a command once and lends the execution to the
+	// identical steps of later tasks. Without the directory of its note
+	// files it cannot tell a step that started Walden on its root, so it
+	// lends nothing and executes every step, as a named run does.
+	if lend, err := newExecutions(root); err != nil {
+		result.ReuseUnavailable = err.Error()
+	} else {
+		defer lend.close()
+		run.lend = lend
+	}
 	for index, name := range names {
 		// A stop signal ends the run: no further feature is touched.
 		if err := Stopped(ctx); err != nil {
@@ -111,7 +140,12 @@ func VerifyPortfolio(ctx context.Context, root string, all, check bool, runner s
 		entry := PortfolioFeature{Name: name, Outcome: OutcomeNotRun, Result: VerifyResult{Feature: name, Checked: check}}
 		// A contaminated run has ended: the features after it are not read.
 		if run.cause == nil {
-			observation.TaskStarted, observation.TaskFinished = nil, nil
+			observation.TaskStarted, observation.TaskFinished, observation.StepReused = nil, nil, nil
+			if options.StepReused != nil {
+				observation.StepReused = func(event VerifyStepReuse) {
+					options.StepReused(PortfolioStepReuse{Feature: name, FeatureIndex: index + 1, FeatureTotal: len(names), VerifyStepReuse: event})
+				}
+			}
 			if options.TaskStarted != nil {
 				observation.TaskStarted = func(event VerifyTaskStart) {
 					options.TaskStarted(PortfolioTaskStart{Feature: name, FeatureIndex: index + 1, FeatureTotal: len(names), VerifyTaskStart: event})
@@ -144,6 +178,9 @@ func VerifyPortfolio(ctx context.Context, root string, all, check bool, runner s
 	}
 	result.Contamination = run.cause
 	result.Elapsed = now().Sub(started)
+	if run.lend != nil {
+		result.Reused = run.lend.reused
+	}
 	return result, nil
 }
 

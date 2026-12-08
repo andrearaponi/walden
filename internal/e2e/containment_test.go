@@ -151,11 +151,13 @@ func outsideAChain(t *testing.T) {
 }
 
 // proofLeaf is one leaf task of a plan a test writes: its box, the one step
-// of its proof and the timeout of the step, when it declares one.
+// of its proof, the timeout of the step, when it declares one, and whether
+// the plan declares the proof as a delivery proof.
 type proofLeaf struct {
-	done    bool
-	argv    []string
-	timeout string
+	done     bool
+	argv     []string
+	timeout  string
+	delivery bool
 }
 
 // writeProofPlan replaces the plan of a feature that holds the documents of
@@ -186,7 +188,11 @@ func writeProofPlan(t *testing.T, binary, root, name string, leaves ...proofLeaf
 		if err != nil {
 			t.Fatal(err)
 		}
-		body.WriteString("  - [" + box + "] 1." + strconv.Itoa(i+1) + " Step\n    - Requirements: `" + criterion + "`\n    - Design: Overview\n    - Verification:\n      - command: " + string(argv) + "\n")
+		proof := ""
+		if leaf.delivery {
+			proof = "    - Proof: delivery\n"
+		}
+		body.WriteString("  - [" + box + "] 1." + strconv.Itoa(i+1) + " Step\n    - Requirements: `" + criterion + "`\n    - Design: Overview\n" + proof + "    - Verification:\n      - command: " + string(argv) + "\n")
 		if leaf.timeout != "" {
 			body.WriteString("        timeout: " + leaf.timeout + "\n")
 		}

@@ -134,13 +134,14 @@ JSON lists are complete. Text mode applies a display limit of 10 items to each l
 
 The ledger `.walden/evidence/<feature>.json` now writes schema **`v1alpha2`**, independently of JSON envelope `v0beta1` and document schema `v1alpha1`. It stores step results, approved-chain fingerprints, `task_fingerprint_scheme: walden/task-definition/v2`, code identity, profile, execution facts, `result` and `verified_at`. It stores no derived task state.
 
-A record may also keep three optional groups of facts. They explain a stale state later and decide nothing: state derivation never reads them. Adoption reads `statements` in one case, to establish that the statements a task names read as they did at a pass it is about to seal.
+A record may also keep four optional groups of facts. The first three explain a stale state later, the fourth says where the result of a step came from, and none of them decides anything: state derivation never reads them. Adoption reads `statements` in one case, to establish that the statements a task names read as they did at a pass it is about to seal.
 
 - `tree`: the `commit` that `HEAD` named when the code identity was captured, with `paths`, a map from each path that differed from that commit to its `mode:blob` entry, or to an empty string when the commit held the path and the working tree did not. Over the recording limit of 100 paths the record keeps `paths_omitted`, their number, instead. No `tree` is written without a commit.
 - `statements`: the `scheme`, `walden/statement-block/v1`, and the `fingerprints` of the requirement statements the task names in its `Requirements:` line or in a `covers:` attribute. A fingerprint covers the statement and the lines indented under it, its acceptance check included.
 - `duration_ms` on each step: how long that step took.
+- `reused_from` on a step: an object with the `feature`, the `task` and the `step`, its position from 1, of the step whose execution the step reused in a run without a feature name. Such a step holds its own command and expected exit code with the exit code and the output digest of that execution, and no `duration_ms`.
 
-These fields are additive within `v1alpha2` and absent on earlier records. An earlier CLI that rewrites a ledger drops them, and the next verification records them again.
+These fields are additive within `v1alpha2`, and within `v1alpha3` for a ledger that holds an attestation, and absent on earlier records. An earlier CLI that rewrites a ledger drops them, and the next verification records the first three again. The name of an execution is not recorded again: the record stays a pass on the same tree, and the schema version stays.
 
 A record may hold an `attestation`, and state derivation does read it. It says that the recorded pass of a delivery proof ran on the tree of a commit:
 
@@ -171,7 +172,7 @@ Scope is reported at `result.scope` for verify, `result.adoption.scope` for adop
 
 ## Portfolio verification (`verify --json`)
 
-`walden verify` without a feature name reports its run under `result.verification`. A run with a feature name gains none of these fields: it keeps reporting its tasks in `result.evidence`, `result.kept` and `result.left_for_adoption`, which a run without a feature name leaves out.
+`walden verify` without a feature name reports its run under `result.verification`. A run with a feature name gains none of these fields: it keeps reporting its tasks in `result.evidence`, `result.kept` and `result.left_for_adoption`, which a run without a feature name leaves out. A run with a feature name reports no `reused`, because it executes every step.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -181,14 +182,16 @@ Scope is reported at `result.scope` for verify, `result.adoption.scope` for adop
 | `…features[].outcome` | string | `proven`, `failed`, `nothing-to-verify`, `blocked` or `not-run`. |
 | `…features[].reason` | string | What blocks a blocked feature. Absent otherwise. |
 | `…features[].evidence[]` | list | Each task proven again: the entry a named run gives, with `elapsed_ms`. Absent when no proof of the feature ran. |
+| `…features[].evidence[].reused[]` | list | The steps of the task that took the result of an earlier execution instead of starting their command: `step`, the position of the step in the proof of its task, and `from`, the `feature`, `task` and `step` that executed. Absent when every step of the task executed. |
 | `…features[].skipped` | integer | Tasks skipped as verified. `0` for a feature the run did not select in. |
-| `…features[].not_run[]` | list of strings | Selected tasks whose proof was not started. Absent when every selected proof ran. |
+| `…features[].not_run[]` | list of strings | Selected tasks whose proof was not started. A proof whose steps reused executions counts as started. Absent when every selected proof ran. |
 | `…features[].kept[]`, `…features[].left_for_adoption[]` | lists | As `result.kept` and `result.left_for_adoption` of a named run. |
 | `…features[].evidence_persisted` | boolean | `true` when the ledger was saved, `false` when it could not be. Absent when nothing was to be saved, as with `--check`. |
 | `…features[].elapsed_ms` | integer | Measured duration of the feature. Present when a proof of it ran. |
+| `verification.reused_steps` | integer | Steps that took the result of an execution made for an earlier task of the run. `0` when every step executed. |
 | `verification.contamination` | object | `feature`, `task`, `cause` and `paths` of the first contamination. Absent in a run that stayed pure. |
 
-The outcome of a feature is one of five. `proven`: every proof the run selected in the feature ran and was accepted, and there was at least one. `nothing-to-verify`: the run reached the feature and selected no task in it. `failed`: a proof of the feature ran and was not accepted. `blocked`: the feature could not be verified for a cause that is not the result of a proof, given in `reason`: the error a run with its name gives, or the ledger that could not be saved, with `evidence_persisted: false`. `not-run`: the run ended before it reached the feature, or before it had run every proof it selected in it. Where two apply, the first of `blocked`, `failed` and `not-run` holds. The exit code is `0` when every feature is `proven` or `nothing-to-verify`, and `1` otherwise.
+The outcome of a feature is one of five. `proven`: every proof the run selected in the feature ran and was accepted, and there was at least one. A proof whose steps reused executions counts as a proof that ran. `nothing-to-verify`: the run reached the feature and selected no task in it. `failed`: a proof of the feature ran and was not accepted. `blocked`: the feature could not be verified for a cause that is not the result of a proof, given in `reason`: the error a run with its name gives, or the ledger that could not be saved, with `evidence_persisted: false`. `not-run`: the run ended before it reached the feature, or before it had run every proof it selected in it. Where two apply, the first of `blocked`, `failed` and `not-run` holds. The exit code is `0` when every feature is `proven` or `nothing-to-verify`, and `1` otherwise.
 
 `contamination.cause` is `proof-changed-tree` when the proof of the task changed the tree, `tree-changed-before-proof` when the tree was found changed before the proof of the task, which was not started, and `identity-unavailable` when a code identity that the proof of the task needed could not be captured; the last has no `paths`. A contaminated run starts no further proof: the features it did not finish are `not-run`, the records of the tasks it did not run are as they were, and one warning names the contamination.
 
@@ -213,6 +216,7 @@ The outcome of a feature is one of five. `proven`: every proof the run selected 
     {"feature": "checkout", "outcome": "not-run", "skipped": 0},
     {"feature": "search", "outcome": "not-run", "skipped": 0}
   ],
+  "reused_steps": 0,
   "contamination": {
     "feature": "billing",
     "task": "1.2",

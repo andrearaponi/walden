@@ -43,8 +43,9 @@ func TestVerifyPortfolioHelp(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	// The help of v0.16.3 with the feature name optional in the syntax and
-	// the two lines first among the details. Every other line is the one of
-	// that release.
+	// the two lines first among the details, followed by the two lines of
+	// the reuse of executions, which came later. Every other line is the
+	// one of that release.
 	const (
 		syntaxBefore = "  walden verify <feature> [--all] [--check] [--task <id>] [--json]\n"
 		syntaxAfter  = "  walden verify [<feature>] [--all] [--check] [--task <id>] [--json]\n"
@@ -56,7 +57,7 @@ func TestVerifyPortfolioHelp(t *testing.T) {
 		}
 	}
 	want := strings.Replace(verifyHelpV0163, syntaxBefore, syntaxAfter, 1)
-	want = strings.Replace(want, firstDetail, portfolioHelpRun+portfolioHelpLimits+firstDetail, 1)
+	want = strings.Replace(want, firstDetail, portfolioHelpRun+portfolioHelpLimits+reuseHelpRule+reuseHelpExecute+firstDetail, 1)
 
 	for _, flag := range []string{"--help", "-h"} {
 		var stdout, stderr bytes.Buffer
@@ -67,7 +68,7 @@ func TestVerifyPortfolioHelp(t *testing.T) {
 			t.Errorf("verify %s wrote to stderr: %q", flag, stderr.String())
 		}
 		if got := stdout.String(); got != want {
-			t.Errorf("verify %s: the help is not the help of v0.16.3 with the feature name optional and the two lines of the run without a name, %s", flag, firstDifference(got, want))
+			t.Errorf("verify %s: the help is not the help of v0.16.3 with the feature name optional, the two lines of the run without a name and the two of the reuse, %s", flag, firstDifference(got, want))
 		}
 	}
 

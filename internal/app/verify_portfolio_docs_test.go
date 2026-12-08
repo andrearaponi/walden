@@ -125,7 +125,7 @@ func TestVerifyPortfolioDocumentation(t *testing.T) {
 			"| `…features[].reason` | string | What blocks a blocked feature. Absent otherwise. |",
 			"| `…features[].evidence[]` | list | Each task proven again: the entry a named run gives, with `elapsed_ms`.",
 			"| `…features[].skipped` | integer | Tasks skipped as verified.",
-			"| `…features[].not_run[]` | list of strings | Selected tasks whose proof was not started.",
+			"| `…features[].not_run[]` | list of strings | Selected tasks whose proof was not started. A proof whose steps reused executions counts as started.",
 			"| `…features[].kept[]`, `…features[].left_for_adoption[]` | lists | As `result.kept` and `result.left_for_adoption` of a named run. |",
 			"| `…features[].evidence_persisted` | boolean | `true` when the ledger was saved, `false` when it could not be.",
 			"| `…features[].elapsed_ms` | integer | Measured duration of the feature.",

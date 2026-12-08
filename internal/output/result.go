@@ -135,6 +135,10 @@ type WaiverStatus struct {
 type VerificationStatus struct {
 	ElapsedMS int64                 `json:"elapsed_ms"`
 	Features  []VerificationFeature `json:"features"`
+	// ReusedSteps counts the steps that took the result of an execution made
+	// for an earlier task of the run, instead of starting their command. It
+	// is always present, 0 when every step executed.
+	ReusedSteps int `json:"reused_steps"`
 	// Contamination is where the run stopped starting proofs, absent for a
 	// run that stayed pure.
 	Contamination *VerificationContamination `json:"contamination,omitempty"`
@@ -231,6 +235,14 @@ type AdoptionUnsealedPass struct {
 	Detail string `json:"detail"`
 }
 
+// ReusedStep is a step of a task of a portfolio run that took the result of
+// an earlier execution: its position in the proof of its task, from 1, and
+// the step that executed.
+type ReusedStep struct {
+	Step int                 `json:"step"`
+	From evidence.StepOrigin `json:"from"`
+}
+
 // EvidenceStatus is the JSON output view of one task's execution evidence.
 type EvidenceStatus struct {
 	TaskID           string                        `json:"task_id"`
@@ -247,6 +259,10 @@ type EvidenceStatus struct {
 	Execution        *evidence.ExecutionAssessment `json:"execution,omitempty"`
 	Gaps             []evidence.Gap                `json:"gaps,omitempty"`
 	ElapsedMS        *int64                        `json:"elapsed_ms,omitempty"`
+	// Reused lists the steps of the task that took the result of an
+	// execution made for an earlier task of a portfolio run. It is absent
+	// when every step executed, and so in every result of a named run.
+	Reused []ReusedStep `json:"reused,omitempty"`
 	// Explanation says what changed since the record was written. It is
 	// present only where `evidence status` has something to explain.
 	Explanation *evidence.Explanation `json:"explanation,omitempty"`

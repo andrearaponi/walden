@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -180,9 +181,23 @@ func TestDistributionContract(t *testing.T) {
 		if hit := firstHit(t, include, literals); hit != "" {
 			t.Fatalf("current document still describes a removed operation: %s", hit)
 		}
-		usage := exec.Command("go", "run", "./cmd/walden", "--help")
-		usage.Dir = root
-		usage.Env = append(os.Environ(), "GOTOOLCHAIN=auto")
+		// The usage of the CLI built from this source. The binary runs in a
+		// directory of its own: a Walden command started in the root of this
+		// repository marks the step that runs this suite, in a run of
+		// walden verify over the repository, as one that started Walden on
+		// the root, and its execution is then lent to no other step.
+		binary := filepath.Join(t.TempDir(), "walden")
+		if runtime.GOOS == "windows" {
+			binary += ".exe"
+		}
+		build := exec.Command("go", "build", "-o", binary, "./cmd/walden")
+		build.Dir = root
+		build.Env = append(os.Environ(), "GOTOOLCHAIN=auto")
+		if printed, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("go build: %v\n%s", err, printed)
+		}
+		usage := exec.Command(binary, "--help")
+		usage.Dir = t.TempDir()
 		help, err := usage.CombinedOutput()
 		if err != nil {
 			t.Fatalf("walden --help: %v\n%s", err, help)

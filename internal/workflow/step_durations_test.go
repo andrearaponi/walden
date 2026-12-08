@@ -69,7 +69,7 @@ func TestStepDurations(t *testing.T) {
 	t.Run("pass", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			runner := &timedRunner{steps: []scriptedStep{{takes: 200 * time.Millisecond}, {takes: 300 * time.Millisecond}}}
-			run, err := executeProof(context.Background(), runner, proofTask(proofStep(""), proofStep("")))
+			run, err := executeProof(context.Background(), runner, proofTask(proofStep(""), proofStep("")), nil)
 			if err != nil {
 				t.Fatalf("passing proof failed: %v", err)
 			}
@@ -80,7 +80,7 @@ func TestStepDurations(t *testing.T) {
 	t.Run("fail", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			runner := &timedRunner{steps: []scriptedStep{{takes: 150 * time.Millisecond, exit: 1}, {takes: time.Second}}}
-			run, err := executeProof(context.Background(), runner, proofTask(proofStep(""), proofStep("")))
+			run, err := executeProof(context.Background(), runner, proofTask(proofStep(""), proofStep("")), nil)
 			if err == nil {
 				t.Fatal("a step exiting 1 passed")
 			}
@@ -93,7 +93,7 @@ func TestStepDurations(t *testing.T) {
 	t.Run("timeout", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			runner := &timedRunner{steps: []scriptedStep{{untilDeadline: true}}}
-			run, err := executeProof(context.Background(), runner, proofTask(proofStep("30s")))
+			run, err := executeProof(context.Background(), runner, proofTask(proofStep("30s")), nil)
 			if err == nil {
 				t.Fatal("a step past its timeout passed")
 			}
@@ -104,7 +104,7 @@ func TestStepDurations(t *testing.T) {
 	t.Run("default-timeout", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			runner := &timedRunner{steps: []scriptedStep{{untilDeadline: true}}}
-			run, err := executeProof(context.Background(), runner, proofTask(proofStep("")))
+			run, err := executeProof(context.Background(), runner, proofTask(proofStep("")), nil)
 			if err == nil {
 				t.Fatal("a step past the default timeout passed")
 			}

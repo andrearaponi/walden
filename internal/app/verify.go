@@ -97,6 +97,13 @@ func runVerifyPortfolio(all, check, jsonMode bool, stdout, stderr io.Writer) int
 		options.TaskFinished = func(event workflow.PortfolioTaskFinish) {
 			printAdoptTaskFinish(stdout, event.Feature, event.VerifyTaskFinish)
 		}
+		// A step that takes the result of an earlier execution is a line
+		// between those two, printed when it happens.
+		options.StepReused = func(event workflow.PortfolioStepReuse) {
+			_, _ = fmt.Fprintf(stdout, "verifying %s (%d/%d) task %s (%d/%d): step %d reused the execution of %s task %s step %d\n",
+				event.Feature, event.FeatureIndex, event.FeatureTotal, event.TaskID, event.Index, event.Total,
+				event.Step, event.From.Feature, event.From.Task, event.From.Step)
+		}
 	}
 	watch := watchStops()
 	report, err := workflow.VerifyPortfolio(chainContext(watch.ctx, chain), root, all, check, commandRunner, options)
@@ -123,7 +130,7 @@ func runVerifyPortfolio(all, check, jsonMode bool, stdout, stderr io.Writer) int
 // feature is failed, blocked or not run.
 func verifyPortfolioOutput(report workflow.PortfolioResult) output.Result {
 	names := make([]string, 0, len(report.Features))
-	status := &output.VerificationStatus{ElapsedMS: report.Elapsed.Milliseconds(), Features: []output.VerificationFeature{}}
+	status := &output.VerificationStatus{ElapsedMS: report.Elapsed.Milliseconds(), Features: []output.VerificationFeature{}, ReusedSteps: report.Reused}
 	counts := map[string]int{}
 	var warnings []string
 	reproven, failed, skipped, left := 0, 0, 0, 0
@@ -169,9 +176,14 @@ func verifyPortfolioOutput(report workflow.PortfolioResult) output.Result {
 	if counts[workflow.OutcomeFailed]+counts[workflow.OutcomeBlocked]+counts[workflow.OutcomeNotRun] > 0 {
 		verdict, result.ExitCode = "failed", 1
 	}
+	// The summary states the steps that reused an execution only when there
+	// are some: a run that reused nothing reads as it did before.
 	suffix := ""
+	if report.Reused > 0 {
+		suffix = fmt.Sprintf("; steps: %d reused", report.Reused)
+	}
 	if report.Checked {
-		suffix = " (check mode: nothing persisted)"
+		suffix += " (check mode: nothing persisted)"
 	}
 	result.Summary = fmt.Sprintf("verification %s for the portfolio of %d feature(s): %d proven, %d failed, %d blocked, %d not run, %d with nothing to verify; tasks: %d re-proven, %d failed, %d skipped as verified%s",
 		verdict, len(report.Features),
@@ -182,6 +194,10 @@ func verifyPortfolioOutput(report workflow.PortfolioResult) output.Result {
 	if cause := report.Contamination; cause != nil {
 		status.Contamination = &output.VerificationContamination{Feature: cause.Feature, Task: cause.Task, Cause: cause.Cause, Paths: append([]string(nil), cause.Paths...)}
 		warnings = append(warnings, cause.Warning())
+	}
+	// A run without the directory of its note files executed every step.
+	if report.ReuseUnavailable != "" {
+		warnings = append(warnings, "no step reused an execution: "+report.ReuseUnavailable)
 	}
 	result.Warnings = warnings
 
@@ -230,6 +246,11 @@ func verificationOutcomeView(outcome workflow.VerifyOutcome) output.EvidenceStat
 	view.Passed, view.Failure, view.Profile = &passed, outcome.Failure, outcome.Profile
 	view.RecordedIdentity, view.CurrentIdentity = outcome.RecordedIdentity, outcome.CurrentIdentity
 	view.ElapsedMS = elapsedMilliseconds(outcome.Elapsed)
+	// Only a portfolio run lends executions: the outcomes of a named run
+	// hold no reuse, and its entries gain no field.
+	for _, step := range outcome.Reused {
+		view.Reused = append(view.Reused, output.ReusedStep{Step: step.Step, From: step.From})
+	}
 	return view
 }
 

@@ -322,7 +322,7 @@ func CompleteTask(ctx context.Context, root, featureName, taskID string, runner 
 		return TaskCompletionResult{}, err
 	}
 
-	run, err := executeProof(proofContext(ctx, root, startContext.Feature, startContext.Task.ID), runner, startContext.Task)
+	run, err := executeProof(proofContext(ctx, root, startContext.Feature, startContext.Task.ID), runner, startContext.Task, nil)
 	if err != nil {
 		return TaskCompletionResult{}, err
 	}
@@ -597,11 +597,20 @@ type proofRun struct {
 	steps    []evidence.StepResult
 	display  string
 	warnings []string
+	// reused lists the steps that took the result of an earlier execution.
+	reused []ReusedStep
 }
 
 // executeProof runs every proof step in order, enforcing exit-code and
 // output expectations. A failure returns the steps run so far and no warning.
-func executeProof(ctx context.Context, runner shell.Runner, task ExecutableTask) (proofRun, error) {
+//
+// With a lender, a step takes the result of the earliest execution of its
+// argv that the run kept and that ended within the step's own timeout,
+// instead of starting its command. Such a step is judged by its own
+// expectations, with the code that judges an executed step. A step that
+// repeats a step of its own task executes. A nil lender is the one of a
+// named run: every step executes.
+func executeProof(ctx context.Context, runner shell.Runner, task ExecutableTask, lender *stepLender) (proofRun, error) {
 	proofCommands, display, err := resolveProofCommands(task)
 	if err != nil {
 		return proofRun{}, err
@@ -609,22 +618,63 @@ func executeProof(ctx context.Context, runner shell.Runner, task ExecutableTask)
 
 	run := proofRun{steps: make([]evidence.StepResult, 0, len(proofCommands)), display: display}
 	var warnings []string
-	for _, proofStep := range proofCommands {
+	// The steps of a delivery proof neither take an execution nor lend one:
+	// such a proof attests what its own execution found.
+	if task.Proof.Delivery {
+		lender = nil
+	}
+	// The argv of the steps of this task: the author of a task ordered its
+	// steps, so a repeat among them executes.
+	ownSteps := map[string]bool{}
+	for index, proofStep := range proofCommands {
 		// After a stop signal no further step starts.
 		if err := Stopped(ctx); err != nil {
 			return run, err
 		}
-		stepCtx, cancel := context.WithTimeout(ctx, proofStep.Timeout)
-		// The step is timed around the run alone. time.Time keeps a
-		// monotonic reading, so a wall-clock change cannot bend the result.
-		started := time.Now()
-		response, err := runner.Run(stepCtx, proofStep.Name, proofStep.Args...)
-		durationMS := time.Since(started).Milliseconds()
-		timedOut := stepCtx.Err() == context.DeadlineExceeded
-		cancel()
-		// A step cut short by a stop signal neither passed nor failed.
-		if err := Stopped(ctx); err != nil {
-			return run, err
+		position := index + 1
+		key := argvKey(append([]string{proofStep.Name}, proofStep.Args...))
+		repeated := ownSteps[key]
+		ownSteps[key] = true
+
+		var (
+			response   shell.Response
+			err        error
+			timedOut   bool
+			durationMS *int64
+			origin     *evidence.StepOrigin
+		)
+		earlier, lent := execution{}, false
+		if !repeated {
+			earlier, lent = lender.borrow(key, position, proofStep.Timeout)
+		}
+		if lent {
+			// The reuse replaces the start of the command: the step has
+			// the exit code and the output of that execution, and no
+			// duration of its own.
+			response = shell.Response{Stdout: earlier.combined, ExitCode: earlier.exit}
+			origin = &earlier.origin
+			run.reused = append(run.reused, ReusedStep{Step: position, From: earlier.origin})
+		} else {
+			stepCtx, cancel := context.WithTimeout(ctx, proofStep.Timeout)
+			runCtx, notes := lender.prepare(stepCtx)
+			// The step is timed around the run alone. time.Time keeps a
+			// monotonic reading, so a wall-clock change cannot bend the result.
+			started := time.Now()
+			response, err = runner.Run(runCtx, proofStep.Name, proofStep.Args...)
+			took := time.Since(started)
+			measured := took.Milliseconds()
+			durationMS = &measured
+			timedOut = stepCtx.Err() == context.DeadlineExceeded
+			cancel()
+			// A step cut short by a stop signal neither passed nor failed.
+			if err := Stopped(ctx); err != nil {
+				return run, err
+			}
+			// An execution stopped by its timeout, or whose command could
+			// not be started, is lent to no step.
+			if err == nil && !timedOut {
+				lender.keep(key, task.ID, position, response, took, notes)
+			}
 		}
 		combined := response.Stdout + response.Stderr
 		if timedOut {
@@ -633,7 +683,7 @@ func executeProof(ctx context.Context, runner shell.Runner, task ExecutableTask)
 				ExpectedExit: proofStep.ExpectExit,
 				ActualExit:   response.ExitCode,
 				OutputDigest: evidence.DigestOutput(combined),
-				DurationMS:   &durationMS,
+				DurationMS:   durationMS,
 			})
 			return run, fmt.Errorf("verification failed for task %q: command %q exceeded timeout %s%s", task.ID, proofStep.Display, proofStep.TimeoutLabel, outputExcerpt(combined))
 		}
@@ -650,7 +700,8 @@ func executeProof(ctx context.Context, runner shell.Runner, task ExecutableTask)
 			ExpectedExit: proofStep.ExpectExit,
 			ActualExit:   response.ExitCode,
 			OutputDigest: evidence.DigestOutput(combined),
-			DurationMS:   &durationMS,
+			DurationMS:   durationMS,
+			ReusedFrom:   origin,
 		})
 
 		if response.ExitCode != proofStep.ExpectExit {

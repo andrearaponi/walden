@@ -24,6 +24,10 @@ type VerifyOutcome struct {
 	Profile          evidence.Profile
 	Assessment       evidence.TaskEvidence
 	Elapsed          *time.Duration
+	// Reused lists the steps of the proof that took the result of an
+	// execution made for an earlier task of a portfolio run. A named run
+	// executes every step and lists none.
+	Reused []ReusedStep
 }
 
 type VerifyResult struct {
@@ -130,7 +134,11 @@ type verifySelection struct {
 type VerifyOptions struct {
 	TaskStarted  func(VerifyTaskStart)
 	TaskFinished func(VerifyTaskFinish)
-	Now          func() time.Time
+	// StepReused observes a step that takes the result of an earlier
+	// execution, when it happens: after the start of the proof of its task
+	// and before the end.
+	StepReused func(VerifyStepReuse)
+	Now        func() time.Time
 }
 
 // Verify re-proves one selected feature. Selection is fixed at the initial
@@ -216,6 +224,17 @@ type provable struct {
 	leafs   []evidence.LeafTask
 }
 
+// VerifyStepReuse is the observation of a step that took the result of an
+// execution made for an earlier task of a portfolio run: the task of the
+// step, with its position among the selected tasks of its feature, and the
+// reuse.
+type VerifyStepReuse struct {
+	TaskID string
+	Index  int
+	Total  int
+	ReusedStep
+}
+
 // verifyRun is what one invocation keeps across the proofs it runs: the tree
 // it started from, the last tree it saw and its first contamination. A named
 // run holds one feature. A portfolio run holds every feature of the root, so
@@ -239,6 +258,27 @@ type verifyRun struct {
 	proofs int
 	// cause is the first contamination of the run.
 	cause *Contamination
+	// lend holds the executions that a portfolio run lends to the identical
+	// steps of later tasks. A named run has none and executes every step.
+	lend *executions
+}
+
+// lender is what the run hands the proof of one task: the executions it
+// lends, under the feature of the task. A named run lends nothing and hands
+// no lender. A reuse is observed when it happens, inside the proof, with the
+// position of the task among the selected tasks of its feature.
+func (r *verifyRun) lender(feature, task string, index, total int) *stepLender {
+	if r.lend == nil {
+		return nil
+	}
+	lender := &stepLender{runs: r.lend, feature: feature}
+	if r.options != nil && r.options.StepReused != nil {
+		observe := r.options.StepReused
+		lender.reused = func(step ReusedStep) {
+			observe(VerifyStepReuse{TaskID: task, Index: index, Total: total, ReusedStep: step})
+		}
+	}
+	return lender
 }
 
 // initial is the capture of the tree the run started from, taken before the
@@ -378,7 +418,7 @@ func (r *verifyRun) prove(p provable, selection verifySelection) (VerifyResult, 
 			}
 			started = options.Now()
 		}
-		run, proofErr := executeProof(proofContext(ctx, root, feature.Name, task.ID), runner, toExecutableTask(task))
+		run, proofErr := executeProof(proofContext(ctx, root, feature.Name, task.ID), runner, toExecutableTask(task), r.lender(feature.Name, task.ID, position, len(selected)))
 		if err := Stopped(ctx); err != nil {
 			return result, err
 		}
@@ -438,7 +478,7 @@ func (r *verifyRun) prove(p provable, selection verifySelection) (VerifyResult, 
 			record.Tree = preCapture.Facts()
 		}
 		record.Statements = statementFacts(feature.Requirements.Body, task.Requirements, task.Proof)
-		outcome := VerifyOutcome{TaskID: task.ID, Passed: true, Profile: profile, Elapsed: elapsed}
+		outcome := VerifyOutcome{TaskID: task.ID, Passed: true, Profile: profile, Elapsed: elapsed, Reused: run.reused}
 		if proofErr != nil {
 			outcome.Failure = proofErr.Error()
 		}
