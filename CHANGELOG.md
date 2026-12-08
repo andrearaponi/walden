@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-08
+
 ### Added
 
 - **A run without a feature name executes a repeated command once.** The run executed every proof it selected, so a command that several tasks or features repeat ran once for each of them. It now executes a command once: a later step of another task with the same argv takes the result of that execution when it ended within the step's own timeout, and is judged by its own expected exit code and output, so one execution can pass a step and fail another. Four kinds of step execute anyway: a step that repeats one of its own task, a step of a delivery proof, a step whose timeout the execution did not end within, and a step identical to one whose execution started a Walden command on the root of the run. The record of a step that reused an execution names the step that executed in `reused_from` and holds no duration; the ledger keeps its schema version, and an earlier CLI that rewrites it drops the name. In text mode each reuse prints a line and the summary gives their number; with `--json` the result holds `verification.reused_steps`, and each task entry lists the steps that reused an execution in `reused[]`. A run with a feature name executes every step, and so do `walden task complete` and `walden adopt --apply`: their behavior, output and records are unchanged. The tree is still captured before and after every proof. What a step reads outside the tree and outside `.walden/`, such as build outputs, temporary files and services, is not compared: a plan whose proofs depend on it proves its features with runs that name them.
