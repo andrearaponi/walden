@@ -2,7 +2,7 @@
 
 This is the public roadmap for Walden. It distinguishes committed open source work from exploratory and enterprise-only work.
 
-## Current Release: v0.17.0
+## Current Release: v0.18.0
 
 The open source core today includes:
 
@@ -14,6 +14,7 @@ The open source core today includes:
 - Self-update from GitHub releases (`walden update`) with fail-closed verification and rollback
 - Execution evidence ledger: task completions bound to spec fingerprints and a code identity of the files under the Walden root, uncommitted ones included, whether the root is the top level of its repository or a subdirectory of it, derived states including explicit unattested legacy assurance, `walden verify` with per-proof identities and sticky contamination, per-step proof timeouts, `expect_exit`/`expect_output` assertions, and execution profiles with declared environment probes
 - Portfolio verification (`walden verify` without a feature name): every feature proven again in one run, in name order, on one code identity captured before the first proof; a run that becomes contaminated starts no further proof and leaves what it did not run as it was; each feature ends with one of five outcomes, and each ledger is saved when its feature has finished
+- One execution for a repeated command in a portfolio run: a later step of another task with the same argv takes the result of that execution when it ended within the step's own timeout, is judged by its own expected exit code and output, and its record names the step that executed; a run with a feature name, `walden task complete` and `walden adopt --apply` execute every step
 - Contained proofs: every proof step and environment probe is stopped in two stages, `SIGTERM` to its process group and then `SIGKILL`, at its timeout and when `SIGINT`, `SIGTERM` or `SIGHUP` reaches Walden, and a Walden command that the step started stops its own proof first. Steps and probes receive the chain of what is running above them, and a command that would run a proof of that chain again is refused before it runs anything
 - Stale evidence that explains itself: `walden evidence status` names the paths and the criteria that changed since a proof ran and shows what the current code identity is made of, and each record keeps how long its proof took. The code identity keeps covering the whole tree: a measurement on a real portfolio showed that narrowing it to declared inputs recovers almost no evidence and can keep a false green
 - Delivery proofs: a plan can declare that a leaf's proof attests a delivery (`- Proof: delivery`), a fact that was true when the work shipped and is not expected to hold forever. Once the proof passes on a committed tree the task reads `delivered` with that commit and is not proven again; `walden release check` accepts it, names it and lists the statements that only delivery proofs cover, and `walden adopt --apply` seals a pass recorded before the declaration without executing its proof

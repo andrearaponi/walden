@@ -1,3 +1,172 @@
+## Walden v0.18.0
+
+`walden verify` without a feature name executes a repeated command once. v0.17.0 put the whole portfolio in one run and named what that run did not save: a command that several tasks or features repeat ran once for each of them, so a plan that ends every task with the same suite paid for the suite once per task. The run now lends the result of one execution to the later steps of other tasks that run the same command. Each of those steps is judged by its own expectations, and its record names the step that executed. A run with a feature name executes every step, as before.
+
+### One execution, lent to the later steps
+
+On a scratch repository with three features of two tasks each, every task checks its own criterion and then runs the suite of the shop, `sh suite.sh`, which takes two seconds. After a merge that changed `go.mod` and left every record `stale-code`:
+
+```
+$ walden verify
+verifying billing (1/3) task 1.1 (1/2): starting proof
+  billing task 1.1: execution accepted, assertion=passed, integrity=pure, elapsed=2019 ms
+verifying billing (1/3) task 1.2 (2/2): starting proof
+verifying billing (1/3) task 1.2 (2/2): step 2 reused the execution of billing task 1.1 step 2
+  billing task 1.2: execution accepted, assertion=passed, integrity=pure, elapsed=5 ms
+verifying checkout (2/3) task 1.1 (1/2): starting proof
+verifying checkout (2/3) task 1.1 (1/2): step 2 reused the execution of billing task 1.1 step 2
+  checkout task 1.1: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying checkout (2/3) task 1.2 (2/2): starting proof
+verifying checkout (2/3) task 1.2 (2/2): step 2 reused the execution of billing task 1.1 step 2
+  checkout task 1.2: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying search (3/3) task 1.1 (1/2): starting proof
+verifying search (3/3) task 1.1 (1/2): step 2 reused the execution of billing task 1.1 step 2
+  search task 1.1: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+verifying search (3/3) task 1.2 (2/2): starting proof
+verifying search (3/3) task 1.2 (2/2): step 2 reused the execution of billing task 1.1 step 2
+  search task 1.2: execution accepted, assertion=passed, integrity=pure, elapsed=4 ms
+Summary: verification passed for the portfolio of 3 feature(s): 3 proven, 0 failed, 0 blocked, 0 not run, 0 with nothing to verify; tasks: 6 re-proven, 0 failed, 0 skipped as verified; steps: 5 reused
+Scope: portfolio: billing, checkout, search; guarantee: walden/evidence-integrity/v2
+Verification:
+Verification elapsed: 2345 ms
+- billing: proven re-proven=2 failed=0 skipped=0 elapsed=2158 ms
+  - 1.1: verified [binding=current code=current execution=supported] passed=true elapsed=2019 ms assertion=passed integrity=pure
+  - 1.2: verified [binding=current code=current execution=supported] passed=true elapsed=5 ms assertion=passed integrity=pure
+- checkout: proven re-proven=2 failed=0 skipped=0 elapsed=93 ms
+  - 1.1: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+  - 1.2: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+- search: proven re-proven=2 failed=0 skipped=0 elapsed=93 ms
+  - 1.1: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+  - 1.2: verified [binding=current code=current execution=supported] passed=true elapsed=4 ms assertion=passed integrity=pure
+Exit code: 0
+```
+
+The suite ran once, for the first task of billing, and the five other tasks took its result: the run took 2.3 seconds. On the same portfolio v0.17.0 runs the suite six times and takes 12.6 seconds.
+
+A step takes the result of an execution when its command has the same argv, the execution was made for an earlier task of the run, in its own feature or in another, and it ended within the step's own timeout. The result is the exit code and the combined output. The first step of each task above executed: no earlier task had run its command. The line of a reuse stands between the two lines that frame the proof of its task, and the summary gives the number of reuses only when there is one: a run that reused nothing prints the summary of v0.17.0.
+
+### Each step is judged by its own expectations
+
+A step that takes an execution is judged as if it had produced that output, by the code that judges an executed step: by its own expected exit code and its own `expect_output`. It fails with the failure and warns with the warning that an execution of its own would give, so one execution can pass a step and fail another.
+
+The first execution decides for the steps that take it. A command that fails there fails every later step that expects it to pass, and a flaky command that passes once passes them all, where a loop of named runs executes it again for each task.
+
+The tree is captured before and after every proof, as in v0.17.0, also when every step of the proof reused an execution. A change made during such a proof is charged to its own task, and a contaminated run starts no further proof: a result is reused only on the tree the run started from.
+
+### The record names the step that executed
+
+The second step of the first task of checkout, as the run above recorded it in `.walden/evidence/checkout.json`:
+
+```json
+{
+  "command": [
+    "sh",
+    "suite.sh"
+  ],
+  "expected_exit": 0,
+  "actual_exit": 0,
+  "output_digest": "sha256:159f0917302dbb70db7582fd276e211df648377b2e5fff8d4b72d597b044f4c9",
+  "reused_from": {
+    "feature": "billing",
+    "task": "1.1",
+    "step": 2
+  }
+}
+```
+
+The record of a step that reused an execution holds its own command and expected exit code, the exit code and the output digest of the execution and, in `reused_from`, the feature, the task and the step that executed. It holds no `duration_ms`: `walden evidence status` gives the recorded duration of a task as the sum of its steps, and leaves it out when a step holds none. The ledger keeps its schema version, and nothing that derives a state reads the name: the task reads `verified`, and `walden release check` and `walden trace` read its record as they read any other.
+
+With `--json` the result holds the number of reuses in `verification.reused_steps`, `0` included, and the entry of a task lists the steps that reused an execution:
+
+```json
+"reused": [
+  {
+    "step": 2,
+    "from": {
+      "feature": "billing",
+      "task": "1.1",
+      "step": 2
+    }
+  }
+]
+```
+
+The JSON reference, `docs/reference/json.md`, lists the fields.
+
+### Four kinds of step execute anyway
+
+- A step that repeats a step of its own task: the author of a task ordered its steps.
+- A step of a delivery proof, which neither takes an execution nor lends one: such a proof attests what its own execution found.
+- A step whose timeout the execution did not end within: it executes under that timeout.
+- A step identical to one whose execution started a Walden command on the root of the run, such as `walden verify` on another feature or `walden release check`: that command read what the run was changing.
+
+An execution stopped by its timeout, or whose command could not be started, is lent to no step. A run with a feature name executes every step, with or without `--task`, and so do `walden task complete` and `walden adopt --apply`: their behavior, output and records are unchanged.
+
+### How the run sees a Walden command
+
+The run hands each step it executes a variable, `WALDEN_PROOF_ROOTS`: a JSON list of files, the last of them made for that step in a directory of the run under the system temporary directory. Every Walden command of this release or a later one notes the directory it runs in, in each file of the list, before it does anything else. When the step has ended, a file that names the root of the run means that the execution is lent to no step. The run removes its directory when it ends. Walden sets the variable for what it starts: do not set it by hand.
+
+The rule goes by the directory, not by what the command reads: `walden --help` started in the root counts. A test suite that starts Walden in the root of its repository makes every step that runs it such a step. The suite of this repository did so in one test, which now starts the CLI in a temporary directory.
+
+Some commands are not recognized, and the execution of their step can be lent: a command of an earlier release, one started from a cleared environment, one that a step leaves in the background and that starts after its step has ended, and a script that reads `.walden/` without Walden.
+
+A run that cannot create its files executes every step and warns `no step reused an execution`, with the cause. A Walden command that cannot note its directory says so on standard error and goes on.
+
+### On the portfolio of this repository
+
+Walden is developed with Walden, and the portfolio of its repository, kept on the development machine, holds 49 features. One `walden verify` on a clean clone of the commit that merged this change, with a copy of that portfolio and a CLI built from that commit, on macOS:
+
+| | |
+| --- | --- |
+| Proofs run | 284 |
+| Steps of those proofs | 852: 715 executed, 137 took the result of an execution |
+| Commands that run the whole test suite | 8, each executed once; 28 steps took their results |
+| Duration of the run | 30.3 minutes |
+| Duration of the executions that were reused | 52.0 minutes |
+
+The same run with every step executed is estimated at 82 minutes: the measured run plus the time of the executions it reused. v0.17.0 was not run on that portfolio. Every step that repeated the command of an earlier task took its result, and each of the 137 records holds the command, the exit code and the output digest of the step it names. No proof changed the tree. 272 proofs were accepted. The other 12 failed on steps that executed, none on a step that reused an execution: they need files that a clean clone or that machine does not hold, or they are old proofs that name a test that no longer exists or a heading that has changed.
+
+### The body of a release holds the notes of its own version
+
+The release workflow published the whole `RELEASE_NOTES.md` as the body of every GitHub release. From v0.17.0 the file is longer than the 125,000 characters GitHub keeps there, and the body of v0.17.0 was cut in the middle of a word. The workflow now publishes the section of `RELEASE_NOTES.md` headed by the tag, and stops before publishing when no section has that heading or the section is longer than the limit. This release is the first to be published that way.
+
+### What does not change
+
+- A run with a feature name, `walden task complete` and `walden adopt --apply`: arguments, order of effects, records, text, JSON and exit status.
+- The order of a run without a feature name, its five outcomes, its exit status, what it saves and when, and what contaminates it.
+- The ledger schema version, and every state: a task proven by an execution it reused reads `verified`.
+- The help of every other command. `walden verify --help` gains two lines.
+- The skill guide.
+
+### Limits
+
+- What a step reads outside the tree and outside `.walden/` is not compared: ignored files such as build outputs, temporary files, services and the clock. A step whose result depends on what an earlier step of its own task left there takes the result of the task that executed its command. A plan whose proofs depend on that proves its features with runs that name them: no flag turns the reuse off.
+- No result passes from one run to another, and none is saved. The output of each execution the run can lend stays in memory until the run ends.
+- The run names the steps that reused an execution. It does not say why a step that repeats a command executed.
+- A Walden killed outright leaves its directory of empty files in the system temporary directory.
+- Proofs still run one at a time.
+
+### Compatibility and distribution
+
+- No breaking change: a run with a feature name is unchanged. A run without one takes the arguments it took and starts fewer commands.
+- JSON stays additive within `v0beta1`: `verification.reused_steps`, always present in the result of a run without a feature name, and `reused[]`, only in the entries of the tasks that reused an execution.
+- The ledger schema is unchanged. A step gains one optional field, `reused_from`, and v0.15.0 and v0.17.0 read a ledger that holds it as they read one without it. An earlier CLI that rewrites a ledger drops the names: the records stay a pass on the same tree.
+- Every Walden command reads one more variable, `WALDEN_PROOF_ROOTS`. Outside a step of a run without a feature name it is not set, and the command does nothing more.
+- The skill guide is unchanged and still works with CLI v0.10.4 or newer. Update the binary and the guide independently.
+- Update the binary with `walden update` on supported systems. Windows users replace the executable from the release assets.
+
+### Verification
+
+- All nine tasks of the approved `verify-step-reuse` specification re-proven against the release tree, and `walden release check verify-step-reuse` certifies the feature at the release commit. `walden trace verify-step-reuse` lists 34 statements and no hole.
+- 21 new test functions in nine files. 15 were seen failing before their code was written. Six passed once written and were tried against temporary changes instead: two controls of the engine, that a delivery proof and a named run reuse nothing, and the four end-to-end tests of the run.
+- 18 temporary changes, each in an isolated copy, and each failed a test. Among them: an execution kept though its command did not start, an execution kept though its step had no note file, a lender handed to a delivery proof and one handed to a named run, no capture after a proof whose steps all reused, and a run that ignores the note files.
+- With the compiled CLI of this release: the outputs above, on a repository it took from `walden repo init` to completed tasks, with v0.17.0 beside it on a portfolio built the same way.
+- With a CLI built from the merged change, whose Go files this release does not touch, beside v0.17.0: the usage, the help of the other 22 commands and the help of the 8 groups are identical, and the help of `verify` differs by the two added lines; 40 pairs of named runs on scratch portfolios, passing, sharing one command, failing and with a proof that changes the tree, give the same text, JSON and exit status, execute the same steps in the same order and write the same ledgers, the times and the durations aside.
+- The released binaries of v0.15.0 and v0.17.0, checked against their checksums, read a ledger that holds `reused_from` as they read a copy without it. A named run of v0.17.0 that rewrites such a ledger drops its names, and every task stays `verified`.
+- The steps of the CI on a clean clone, in a Linux container with `dash` as `sh` and a user who is not root, on Go 1.25.0: `go vet ./...`, `go test ./...`, `go test -race ./...`, the build and the demo smoke. On macOS, `go vet ./...` and `go test ./...`, also under the race detector.
+- In a clean clone that stands on a local tag `v0.18.0`, with Go 1.25.0 and no `GOFLAGS`: a plain build reports `v0.18.0`, `go test ./...` passes, `go vet` passes for Linux and Windows, the six release targets build, and the notes that the workflow extracts for the tag are this section.
+- Not checked: Windows beyond the build and `go vet`. v0.17.0 on the portfolio of this repository: the 82 minutes are an estimate.
+
 ## Walden v0.17.0
 
 `walden verify` without a feature name verifies every feature of the portfolio in one run, on one code identity. The command took one feature per run, so proving a portfolio again, after a merge or before a release, was a loop of runs. Each run captured the tree it found: a proof of one feature could change what the next was verified against, and nothing that happened between two runs was seen. A run with a feature name is unchanged.
