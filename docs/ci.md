@@ -78,7 +78,7 @@ jobs:
           # never sees an untracked file under the Walden root.
           report="${RUNNER_TEMP}/walden-pr-report.md"
           : > "$report"
-          printf '<!-- walden-pr-evidence -->\n## Walden Evidence\n\n' >> "$report"
+          printf '<!-- walden:pr-evidence -->\n## Walden Evidence\n\n' >> "$report"
 
           rc=0
           count=0
@@ -143,14 +143,14 @@ jobs:
           if [ "$(wc -c < "$report")" -gt 60000 ]; then
             body="${RUNNER_TEMP}/walden-pr-comment.md"
             {
-              printf '<!-- walden-pr-evidence -->\n## Walden Evidence\n\n'
+              printf '<!-- walden:pr-evidence -->\n## Walden Evidence\n\n'
               grep -E '^(### `|\*\*Summary: )' "$report"
               printf '\nFull criterion trace tables are in the [workflow job summary](%s).\n' "$RUN_URL"
             } > "$body"
           fi
 
           comment_id=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
-            --jq '.[] | select(.body | contains("<!-- walden-pr-evidence -->")) | .id' \
+            --jq '.[] | select(.body | contains("<!-- walden:pr-evidence -->")) | .id' \
             | head -n 1 || true)
 
           if [ -n "$comment_id" ]; then
