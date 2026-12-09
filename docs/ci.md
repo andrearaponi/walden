@@ -33,6 +33,140 @@ walden release check --json
 
 Gate the release pipeline on its exit code and retain the scope, assurance gaps, `completion`, and `certified_commit`. A selected-feature verdict is not a whole-repository claim. Reproducibility of spec/evidence inputs is attested only when strict committed-input binding succeeds; default mode can judge local metadata.
 
+## Evidence and trace in pull requests
+
+The generated `validate-walden.yml` workflow checks that specifications are well-formed and fresh, not which criteria are proven. To show reviewers what a pull request promises and what actually passed, publish `walden release check` and `walden trace --markdown` to the job summary and, optionally, to a single updating PR comment.
+
+The workflow below scopes itself to features touched under `.walden/specs/` or `.walden/evidence/` by the pull request, so it stays fast and readable even in repositories with hundreds of specifications. It uses only `walden` and the preinstalled GitHub CLI (`gh`) — no third-party actions.
+
+```yaml
+name: Walden PR Evidence
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Install walden
+        run: go install github.com/andrearaponi/walden/cmd/walden@v0.18.0 # pin the release you use
+
+      - name: Verify touched features and build PR report
+        id: evidence
+        run: |
+          set -euo pipefail
+          features=$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" -- .walden/specs/ .walden/evidence/ \
+            | awk -F/ '$2 == "specs" && NF >= 3 { print $3 } $2 == "evidence" && NF >= 3 { sub(/\.json$/, "", $3); print $3 }' \
+            | sort -u)
+
+          # Keep temporary reports outside the working tree so release check
+          # never sees an untracked file under the Walden root.
+          report="${RUNNER_TEMP}/walden-pr-report.md"
+          : > "$report"
+          printf '<!-- walden-pr-evidence -->\n## Walden Evidence\n\n' >> "$report"
+
+          rc=0
+          count=0
+          for feature in $features; do
+            [ -d ".walden/specs/$feature" ] || continue
+            count=$((count + 1))
+
+            verify_rc=0
+            walden verify "$feature" || verify_rc=$?
+            if [ "$verify_rc" -ne 0 ]; then
+              rc=1
+            fi
+
+            verdict_rc=0
+            verdict=$(walden release check "$feature" 2>&1) || verdict_rc=$?
+            if [ "$verdict_rc" -ne 0 ]; then
+              rc=1
+            fi
+            summary=$(printf '%s\n' "$verdict" | head -n 1)
+
+            trace_rc=0
+            trace_md=$(walden trace "$feature" --markdown 2>&1) || trace_rc=$?
+            if [ "$trace_rc" -ne 0 ]; then
+              rc=1
+            fi
+
+            {
+              printf '### `%s`\n\n' "$feature"
+              printf '**%s**\n\n' "$summary"
+              printf '%s\n\n' "$trace_md"
+              printf '<details>\n<summary>Release check details</summary>\n\n```text\n%s\n```\n\n</details>\n\n' "$verdict"
+            } >> "$report"
+          done
+
+          if [ "$count" -eq 0 ]; then
+            echo "No Walden specifications touched by this pull request." >> "$GITHUB_STEP_SUMMARY"
+            echo "has_report=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          echo "has_report=true" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      - name: Post or update PR comment
+        if: >-
+          always() &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.evidence.outputs.has_report == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/walden-pr-report.md"
+          body="$report"
+
+          # GitHub PR comments are capped at 65,536 characters; fall back to a
+          # pointer to the job summary (1 MiB limit) when a PR touches many specs.
+          if [ "$(wc -c < "$report")" -gt 60000 ]; then
+            body="${RUNNER_TEMP}/walden-pr-comment.md"
+            {
+              printf '<!-- walden-pr-evidence -->\n## Walden Evidence\n\n'
+              grep -E '^(### `|\*\*Summary: )' "$report"
+              printf '\nFull criterion trace tables are in the [workflow job summary](%s).\n' "$RUN_URL"
+            } > "$body"
+          fi
+
+          comment_id=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- walden-pr-evidence -->")) | .id' \
+            | head -n 1 || true)
+
+          if [ -n "$comment_id" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${comment_id}" -F "body=@${body}" >/dev/null
+          else
+            gh pr comment "$PR_NUMBER" --body-file "$body"
+          fi
+```
+
+Four details matter in practice:
+
+- **Why `walden verify "$feature"` instead of `--check` here.** `walden trace` and `walden release check` read ledgers from disk, while `--check` writes nothing. Running `walden verify "$feature"` inside the ephemeral CI workspace proves the feature on the PR merge commit and updates the runner's local ledger without pushing anything back to the repository. `walden release check "$feature"` (without `--strict`) then certifies the clean code tree and lists the runner-updated ledger as a non-blocking warning.
+- **Read-only variant (committed ledgers only).** If your team commits refreshed ledgers with the code and wants CI to judge without executing proofs, drop the `walden verify "$feature"` call, add `--strict` to `walden release check "$feature" --strict`, and check out `ref: ${{ github.event.pull_request.head.sha }}` — otherwise GitHub's synthetic merge commit moves the code identity whenever the base branch advances, turning committed ledgers `stale-code`.
+- **Fork pull requests.** `$GITHUB_STEP_SUMMARY` always renders without write permissions. The PR comment step is guarded to same-repository branches because fork pull requests receive a read-only `GITHUB_TOKEN`.
+- **Small portfolios.** To report every feature on every PR instead of only touched ones, replace the `git diff` pipeline with `for dir in .walden/specs/*/; do [ -d "$dir" ] && basename "$dir"; done`.
+
 ## The release job
 
 ```bash
