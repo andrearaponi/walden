@@ -75,7 +75,7 @@ func ParseCoherenceReview(body string) CoherenceReview {
 // changes are pending: an entry per pending feature, no empty, duplicate or
 // extra entry, and a cited linked statement wherever the comparison shows
 // one. It checks presence, coverage and citations, never correctness.
-func CheckCoherence(review CoherenceReview, state State, comparisons []Comparison) []Finding {
+func CheckCoherence(review CoherenceReview, state State, comparisons []Comparison, linkedStatements map[string][]ComparedStatement) []Finding {
 	if state.Tracking != TrackingActive || len(state.Pending) == 0 {
 		return nil
 	}
@@ -87,6 +87,19 @@ func CheckCoherence(review CoherenceReview, state State, comparisons []Compariso
 			order = append(order, change.Feature)
 		}
 	}
+	activeByFeature := map[string][]ComparedStatement{}
+	for feature, stmts := range linkedStatements {
+		activeByFeature[feature] = stmts
+	}
+	for _, comparison := range comparisons {
+		active := []ComparedStatement{}
+		for _, statement := range comparison.Statements {
+			if statement.Mark != MarkRemoved {
+				active = append(active, statement)
+			}
+		}
+		activeByFeature[comparison.Feature] = active
+	}
 	linked := map[string]map[string]bool{}
 	for _, comparison := range comparisons {
 		statements := map[string]bool{}
@@ -94,7 +107,7 @@ func CheckCoherence(review CoherenceReview, state State, comparisons []Compariso
 			if entry.HubOnly {
 				continue
 			}
-			for _, statement := range entry.Statements {
+			for _, statement := range activeByFeature[entry.Feature] {
 				statements[entry.Feature+"#"+statement.ID] = true
 			}
 		}

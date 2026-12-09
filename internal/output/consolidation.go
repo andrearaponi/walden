@@ -3,25 +3,27 @@ package output
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 )
 
 // ConsolidationStatus is the JSON and text view of the consolidation state.
 // Scope, hubs, findings and identifiers appear only in the consolidation report.
 type ConsolidationStatus struct {
-	Tracking       string                    `json:"tracking"`
-	Pending        []ConsolidationChange     `json:"pending"`
-	Backlog        []string                  `json:"backlog"`
-	Unconsolidated int                       `json:"unconsolidated,omitempty"`
-	Threshold      string                    `json:"threshold"`
-	View           string                    `json:"view"`
-	Problem        string                    `json:"problem,omitempty"`
-	Remedy         string                    `json:"remedy,omitempty"`
-	Scope          []ConsolidationScopeEntry `json:"scope,omitempty"`
-	Hubs           []ConsolidationHub        `json:"hubs,omitempty"`
-	Findings       []ConsolidationFinding    `json:"findings,omitempty"`
-	Identifiers    map[string][]string       `json:"identifiers,omitempty"`
-	Comparisons    []ConsolidationComparison `json:"comparisons,omitempty"`
+	Tracking         string                              `json:"tracking"`
+	Pending          []ConsolidationChange               `json:"pending"`
+	Backlog          []string                            `json:"backlog"`
+	Unconsolidated   int                                 `json:"unconsolidated,omitempty"`
+	Threshold        string                              `json:"threshold"`
+	View             string                              `json:"view"`
+	Problem          string                              `json:"problem,omitempty"`
+	Remedy           string                              `json:"remedy,omitempty"`
+	Scope            []ConsolidationScopeEntry           `json:"scope,omitempty"`
+	Hubs             []ConsolidationHub                  `json:"hubs,omitempty"`
+	Findings         []ConsolidationFinding              `json:"findings,omitempty"`
+	Identifiers      map[string][]string                 `json:"identifiers,omitempty"`
+	Comparisons      []ConsolidationComparison           `json:"comparisons,omitempty"`
+	LinkedStatements map[string][]ConsolidationStatement `json:"linked_statements,omitempty"`
 	// Brief renders one text line, and only when there is something to say.
 	Brief bool `json:"-"`
 }
@@ -71,12 +73,13 @@ type ConsolidationStatement struct {
 	Previous string `json:"previous,omitempty"`
 }
 
-// ConsolidationLinked is a linked feature; hub-only features carry no statements.
+// ConsolidationLinked names a linked feature and its link reasons; its
+// current statements appear once in ConsolidationStatus.LinkedStatements
+// unless it is hub-only or itself pending.
 type ConsolidationLinked struct {
-	Feature    string                   `json:"feature"`
-	HubOnly    bool                     `json:"hub_only,omitempty"`
-	Links      []ConsolidationLink      `json:"links,omitempty"`
-	Statements []ConsolidationStatement `json:"statements,omitempty"`
+	Feature string              `json:"feature"`
+	HubOnly bool                `json:"hub_only,omitempty"`
+	Links   []ConsolidationLink `json:"links,omitempty"`
 }
 
 // ConsolidationFinding is one advisory deterministic finding.
@@ -159,6 +162,10 @@ func printConsolidation(w io.Writer, status *ConsolidationStatus) {
 		}
 	}
 	if len(status.Comparisons) > 0 {
+		pendingSet := map[string]bool{}
+		for _, change := range status.Pending {
+			pendingSet[change.Feature] = true
+		}
 		_, _ = fmt.Fprintln(w, "Comparisons:")
 		for _, comparison := range status.Comparisons {
 			_, _ = fmt.Fprintf(w, "- %s (%s):\n", comparison.Feature, comparison.Kind)
@@ -169,14 +176,28 @@ func printConsolidation(w io.Writer, status *ConsolidationStatus) {
 				}
 			}
 			for _, linked := range comparison.Linked {
-				if linked.HubOnly {
+				switch {
+				case linked.HubOnly:
 					_, _ = fmt.Fprintf(w, "  linked %s: only through widely cited files; read its view entry\n", linked.Feature)
-					continue
+				case pendingSet[linked.Feature]:
+					_, _ = fmt.Fprintf(w, "  linked %s: pending; statements in Comparisons\n", linked.Feature)
+				default:
+					_, _ = fmt.Fprintf(w, "  linked %s: statements in Linked statements\n", linked.Feature)
 				}
-				_, _ = fmt.Fprintf(w, "  linked %s:\n", linked.Feature)
-				for _, statement := range linked.Statements {
-					_, _ = fmt.Fprintf(w, "    %s %s\n", statement.ID, statement.Text)
-				}
+			}
+		}
+	}
+	if len(status.LinkedStatements) > 0 {
+		_, _ = fmt.Fprintln(w, "Linked statements:")
+		features := make([]string, 0, len(status.LinkedStatements))
+		for feature := range status.LinkedStatements {
+			features = append(features, feature)
+		}
+		sort.Strings(features)
+		for _, feature := range features {
+			_, _ = fmt.Fprintf(w, "- %s:\n", feature)
+			for _, statement := range status.LinkedStatements[feature] {
+				_, _ = fmt.Fprintf(w, "    %s %s\n", statement.ID, statement.Text)
 			}
 		}
 	}

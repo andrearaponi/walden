@@ -24,22 +24,21 @@ type ComparedStatement struct {
 	Previous string
 }
 
-// LinkedStatements are the current statements of a feature linked to a
-// pending one. Features linked only through widely cited files carry none.
-type LinkedStatements struct {
-	Feature    string
-	Links      []ScopeLink
-	HubOnly    bool
-	Statements []ComparedStatement
+// LinkedFeature names a feature linked to a pending one, with the scope links
+// that connect them. Its current statements live once in Report.LinkedStatements
+// unless it is hub-only or itself pending.
+type LinkedFeature struct {
+	Feature string
+	Links   []ScopeLink
+	HubOnly bool
 }
 
-// Comparison puts a pending feature's statements next to the statements of
-// every feature linked to it, so the material to compare is in one place.
+// Comparison puts a pending feature's statements alongside its linked features.
 type Comparison struct {
 	Feature    string
 	Kind       string
 	Statements []ComparedStatement
-	Linked     []LinkedStatements
+	Linked     []LinkedFeature
 }
 
 // StatementTexts returns, for each definition line, the text that follows the
@@ -69,13 +68,19 @@ func (f FeatureSnapshot) ActiveStatements() map[string]string {
 	return statements
 }
 
-// Comparisons builds the comparison material of every pending change.
-func Comparisons(snapshot Snapshot, record *Record, state State, scope []ScopeEntry) []Comparison {
+// Comparisons builds the comparison material of every pending change together
+// with the deduplicated map of non-pending, non-hub linked feature statements.
+func Comparisons(snapshot Snapshot, record *Record, state State, scope []ScopeEntry) ([]Comparison, map[string][]ComparedStatement) {
 	hubs := map[string]bool{}
 	for _, hub := range hubFiles(snapshot) {
 		hubs[hub.Path] = true
 	}
+	pendingSet := map[string]bool{}
+	for _, change := range state.Pending {
+		pendingSet[change.Feature] = true
+	}
 	comparisons := []Comparison{}
+	linkedStatements := map[string][]ComparedStatement{}
 	for _, change := range state.Pending {
 		comparison := Comparison{Feature: change.Feature, Kind: change.Kind, Statements: []ComparedStatement{}}
 		recorded, hasRecord := RecordFeature{}, false
@@ -125,15 +130,25 @@ func Comparisons(snapshot Snapshot, record *Record, state State, scope []ScopeEn
 			if len(links) == 0 {
 				continue
 			}
-			linked := LinkedStatements{Feature: entry.Feature, Links: links, HubOnly: hubOnly}
-			if other, ok := snapshot.Feature(entry.Feature); ok && !hubOnly {
-				for _, id := range other.Definitions.Active() {
-					linked.Statements = append(linked.Statements, ComparedStatement{ID: id, Text: other.Statements[id]})
+			comparison.Linked = append(comparison.Linked, LinkedFeature{Feature: entry.Feature, Links: links, HubOnly: hubOnly})
+			if !hubOnly && !pendingSet[entry.Feature] {
+				if _, seen := linkedStatements[entry.Feature]; !seen {
+					if other, ok := snapshot.Feature(entry.Feature); ok {
+						stmts := []ComparedStatement{}
+						for _, id := range other.Definitions.Active() {
+							stmts = append(stmts, ComparedStatement{ID: id, Text: other.Statements[id]})
+						}
+						if len(stmts) > 0 {
+							linkedStatements[entry.Feature] = stmts
+						}
+					}
 				}
 			}
-			comparison.Linked = append(comparison.Linked, linked)
 		}
 		comparisons = append(comparisons, comparison)
 	}
-	return comparisons
+	if len(linkedStatements) == 0 {
+		linkedStatements = nil
+	}
+	return comparisons, linkedStatements
 }

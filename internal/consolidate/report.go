@@ -61,12 +61,13 @@ type Finding struct {
 
 // Report is the read-only consolidation report.
 type Report struct {
-	State       State
-	Scope       []ScopeEntry
-	Hubs        []Hub
-	Findings    []Finding
-	Identifiers map[string][]string
-	Comparisons []Comparison
+	State            State
+	Scope            []ScopeEntry
+	Hubs             []Hub
+	Findings         []Finding
+	Identifiers      map[string][]string
+	Comparisons      []Comparison
+	LinkedStatements map[string][]ComparedStatement
 }
 
 // BuildReport assembles the bounded scope, the deterministic findings and the
@@ -78,7 +79,7 @@ func BuildReport(root string, snapshot Snapshot, record *Record, state State) Re
 	report.Findings = append(report.Findings, DanglingReferences(snapshot)...)
 	if state.Tracking == TrackingActive {
 		report.Findings = append(report.Findings, ReservedReuse(snapshot, record)...)
-		report.Comparisons = Comparisons(snapshot, record, state, report.Scope)
+		report.Comparisons, report.LinkedStatements = Comparisons(snapshot, record, state, report.Scope)
 	}
 	for _, entry := range report.Scope {
 		if feature, ok := snapshot.Feature(entry.Feature); ok && feature.HasRequirements {

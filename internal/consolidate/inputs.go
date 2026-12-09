@@ -39,7 +39,7 @@ func (in Inputs) Report(root string) Report {
 	report := BuildReport(root, in.Snapshot, in.Record, state)
 	if state.Tracking == TrackingActive && in.View.Exists {
 		report.Findings = append(report.Findings, CheckView(in.View, in.Snapshot, in.Record)...)
-		report.Findings = append(report.Findings, CheckCoherence(ParseCoherenceReview(in.View.Document.Body), state, report.Comparisons)...)
+		report.Findings = append(report.Findings, CheckCoherence(ParseCoherenceReview(in.View.Document.Body), state, report.Comparisons, report.LinkedStatements)...)
 	}
 	return report
 }

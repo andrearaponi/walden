@@ -98,10 +98,13 @@ func TestConsolidationScale(t *testing.T) {
 	if len(result.Consolidation.Comparisons) != 3 {
 		t.Fatalf("comparisons = %d, want one per pending change", len(result.Consolidation.Comparisons))
 	}
+	if len(result.Consolidation.LinkedStatements) == 0 {
+		t.Fatalf("linked_statements empty: %+v", result.Consolidation)
+	}
 	for _, comparison := range result.Consolidation.Comparisons {
 		withText := 0
 		for _, linked := range comparison.Linked {
-			if !linked.HubOnly && len(linked.Statements) > 0 {
+			if !linked.HubOnly && len(result.Consolidation.LinkedStatements[linked.Feature]) > 0 {
 				withText++
 			}
 		}
@@ -256,13 +259,24 @@ func completeCoherenceSection(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	report := inputs.Report(root)
+	activeByFeature := map[string][]consolidate.ComparedStatement{}
+	for feature, stmts := range report.LinkedStatements {
+		activeByFeature[feature] = stmts
+	}
+	for _, comparison := range report.Comparisons {
+		for _, stmt := range comparison.Statements {
+			if stmt.Mark != consolidate.MarkRemoved {
+				activeByFeature[comparison.Feature] = append(activeByFeature[comparison.Feature], stmt)
+			}
+		}
+	}
 	section := "\n" + consolidate.CoherenceHeading + "\n\n"
 	for _, change := range report.State.Pending {
 		outcome := "No linked statements to compare."
 		for _, comparison := range report.Comparisons {
 			for _, linked := range comparison.Linked {
-				if comparison.Feature == change.Feature && !linked.HubOnly && len(linked.Statements) > 0 && outcome == "No linked statements to compare." {
-					outcome = "No inconsistency with `" + linked.Feature + "#" + linked.Statements[0].ID + "`."
+				if comparison.Feature == change.Feature && !linked.HubOnly && len(activeByFeature[linked.Feature]) > 0 && outcome == "No linked statements to compare." {
+					outcome = "No inconsistency with `" + linked.Feature + "#" + activeByFeature[linked.Feature][0].ID + "`."
 				}
 			}
 		}
