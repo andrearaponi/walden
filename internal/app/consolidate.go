@@ -389,12 +389,15 @@ func consolidationReportView(report consolidate.Report) *output.ConsolidationSta
 			for _, link := range linked.Links {
 				item.Links = append(item.Links, output.ConsolidationLink{Kind: link.Kind, Feature: link.Feature, Path: link.Path})
 			}
-			if len(linked.Statements) > 0 {
-				item.Statements = statements(linked.Statements)
-			}
 			entry.Linked = append(entry.Linked, item)
 		}
 		view.Comparisons = append(view.Comparisons, entry)
+	}
+	if len(report.LinkedStatements) > 0 {
+		view.LinkedStatements = make(map[string][]output.ConsolidationStatement, len(report.LinkedStatements))
+		for feature, items := range report.LinkedStatements {
+			view.LinkedStatements[feature] = statements(items)
+		}
 	}
 	return view
 }

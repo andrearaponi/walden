@@ -193,7 +193,7 @@ See [Contract Consolidation](../consolidation.md) for the cycle; `walden consoli
 
 ### `walden consolidate report [--json]`
 
-Also plain `walden consolidate`. Read-only report: tracking state, pending contract changes, backlog, threshold (`none`, `suggested`, `due`), view state, the bounded review scope with link reasons and widely cited files, deterministic findings, and the defined identifiers of the scoped features. Writes nothing, runs no proofs or probes; exit `0` unless the specs directory is unreadable.
+Also plain `walden consolidate`. Read-only report: tracking state, pending contract changes, backlog, threshold (`none`, `suggested`, `due`), view state, the bounded review scope with link reasons and widely cited files, deterministic findings, the comparisons with deduplicated linked statements (each non-pending, non-hub linked feature listed once), and the defined identifiers of the scoped features. Writes nothing, runs no proofs or probes; exit `0` unless the specs directory is unreadable.
 
 ### `walden consolidate start [--json]`
 

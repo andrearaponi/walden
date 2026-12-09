@@ -360,17 +360,31 @@ func TestConsolidationEvalFixtures(t *testing.T) {
 }
 
 // comparisonCarries checks that the report puts the material of a semantic
-// injection in front of the reviewer: the counterpart's statements next to the
-// pending feature, and a changed or removed statement for a dependency.
+// injection in front of the reviewer: the counterpart's statements in the
+// report (in LinkedStatements or in its own Comparison if also pending), and
+// a changed or removed statement for a dependency.
 func comparisonCarries(report consolidate.Report, injection consolidationInjection) error {
 	pending, counterpart := injection.Features[0], injection.Features[1]
+	hasStatements := len(report.LinkedStatements[counterpart]) > 0
+	if !hasStatements {
+		for _, other := range report.Comparisons {
+			if other.Feature == counterpart {
+				for _, statement := range other.Statements {
+					if statement.Mark != consolidate.MarkRemoved {
+						hasStatements = true
+						break
+					}
+				}
+			}
+		}
+	}
 	for _, comparison := range report.Comparisons {
 		if comparison.Feature != pending {
 			continue
 		}
 		linked := false
 		for _, entry := range comparison.Linked {
-			if entry.Feature == counterpart && !entry.HubOnly && len(entry.Statements) > 0 {
+			if entry.Feature == counterpart && !entry.HubOnly && hasStatements {
 				linked = true
 			}
 		}

@@ -70,6 +70,41 @@ func TestConsolidateCoherenceGate(t *testing.T) {
 	if opened, code := consolidationJSON(t, "consolidate", "open"); code != 0 {
 		t.Fatalf("with nothing pending the coherence review is not required: exit %d, blockers %v", code, opened.Result.Blockers)
 	}
+
+	t.Run("pending-to-pending active accepted and removed rejected", func(t *testing.T) {
+		root := startedConsolidationRepo(t)
+		// Revise both desk-booking (removing R1.AC2) and desk-occupancy (linked via desk-booking#R1.AC1).
+		revisedBooking := strings.Replace(consolidationBooking, "WHEN a member books a free desk, the system SHALL confirm it", "WHEN a member books a free desk up to 7 days ahead, the system SHALL confirm it", 1)
+		revisedBooking = strings.Replace(revisedBooking, "2. `R1.AC2` WHEN a day-pass holder books, the system SHALL confirm it.\n   - Acceptance check: a day-pass booking is confirmed.\n", "", 1)
+		writeRequirementsDocument(t, root, "desk-booking", "approved", revisedBooking)
+		revisedOccupancy := strings.Replace(consolidationOccupancy, "WHEN a desk is booked, the system SHALL report it occupied.", "WHEN a desk is booked, the system SHALL report it occupied immediately.", 1)
+		writeRequirementsDocument(t, root, "desk-occupancy", "approved", revisedOccupancy)
+
+		baseView := "# Current Contracts\n\n" +
+			"## desk-booking\n\nPurpose: Book desks.\nActive: R1.AC1, R2.AC1, NFR1, C1, C2\nReserved: R1.AC2\nRelated: desk-occupancy\n\n" +
+			"## desk-occupancy\n\nPurpose: Report free desks.\nActive: R1.AC1, R1.AC2, C1\n"
+
+		// desk-occupancy cites desk-booking#R1.AC2, which was removed -> must be refused.
+		badCoherence := baseView + "\n" + consolidate.CoherenceHeading + "\n\n" +
+			"### desk-booking\n\n- Agrees with `desk-occupancy#R1.AC2`.\n\n" +
+			"### desk-occupancy\n\n- Checked removed `desk-booking#R1.AC2`.\n"
+		writeViewBody(t, root, badCoherence)
+		if refused, code := consolidationJSON(t, "consolidate", "open"); code == 0 || !strings.Contains(blockers(refused), "desk-occupancy") || !strings.Contains(blockers(refused), "cites none") {
+			t.Fatalf("open citing removed statement of linked pending feature: exit %d, blockers %v", code, refused.Result.Blockers)
+		}
+
+		// desk-occupancy cites active desk-booking#R1.AC1 -> open and approve succeed.
+		goodCoherence := baseView + "\n" + consolidate.CoherenceHeading + "\n\n" +
+			"### desk-booking\n\n- Agrees with `desk-occupancy#R1.AC2`.\n\n" +
+			"### desk-occupancy\n\n- Agrees with `desk-booking#R1.AC1`.\n"
+		writeViewBody(t, root, goodCoherence)
+		if opened, code := consolidationJSON(t, "consolidate", "open"); code != 0 {
+			t.Fatalf("open with pending-to-pending active citations failed: exit %d, blockers %v", code, opened.Result.Blockers)
+		}
+		if approved, code := consolidationJSON(t, "consolidate", "approve"); code != 0 {
+			t.Fatalf("approve with pending-to-pending active citations failed: exit %d, blockers %v", code, approved.Result.Blockers)
+		}
+	})
 }
 
 // completeCoherenceSection writes the coherence review a careful reviewer
@@ -82,13 +117,24 @@ func completeCoherenceSection(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	report := inputs.Report(root)
+	activeByFeature := map[string][]consolidate.ComparedStatement{}
+	for feature, stmts := range report.LinkedStatements {
+		activeByFeature[feature] = stmts
+	}
+	for _, comparison := range report.Comparisons {
+		for _, stmt := range comparison.Statements {
+			if stmt.Mark != consolidate.MarkRemoved {
+				activeByFeature[comparison.Feature] = append(activeByFeature[comparison.Feature], stmt)
+			}
+		}
+	}
 	section := "\n" + consolidate.CoherenceHeading + "\n\n"
 	for _, change := range report.State.Pending {
 		outcome := "No linked statements to compare."
 		for _, comparison := range report.Comparisons {
 			for _, linked := range comparison.Linked {
-				if comparison.Feature == change.Feature && !linked.HubOnly && len(linked.Statements) > 0 && outcome == "No linked statements to compare." {
-					outcome = "No inconsistency with `" + linked.Feature + "#" + linked.Statements[0].ID + "`."
+				if comparison.Feature == change.Feature && !linked.HubOnly && len(activeByFeature[linked.Feature]) > 0 && outcome == "No linked statements to compare." {
+					outcome = "No inconsistency with `" + linked.Feature + "#" + activeByFeature[linked.Feature][0].ID + "`."
 				}
 			}
 		}

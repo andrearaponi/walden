@@ -113,7 +113,8 @@ func TestComparisonMaterial(t *testing.T) {
 		t.Fatalf("pending = %+v, want only a", state.Pending)
 	}
 	scope, _ := Scope(snapshot, state)
-	comparison, ok := comparisonOf(Comparisons(snapshot, record, state, scope), "a")
+	comparisons, linkedStatements := Comparisons(snapshot, record, state, scope)
+	comparison, ok := comparisonOf(comparisons, "a")
 	if !ok || comparison.Kind != ChangeRevised {
 		t.Fatalf("comparison of a missing: %+v", comparison)
 	}
@@ -125,16 +126,22 @@ func TestComparisonMaterial(t *testing.T) {
 	if got := marks(comparison.Statements); !reflect.DeepEqual(got, want) {
 		t.Fatalf("statements of a =\n%#v\nwant\n%#v", got, want)
 	}
-	linked := map[string]LinkedStatements{}
+	linked := map[string]LinkedFeature{}
 	for _, entry := range comparison.Linked {
 		linked[entry.Feature] = entry
 	}
-	if len(linked["b"].Statements) != 2 || linked["b"].HubOnly || linked["b"].Statements[1].Text != "WHILE a zone is closed, the system SHALL treat parking as free." {
-		t.Fatalf("linked b = %+v, want both statements with text", linked["b"])
+	if entry, ok := linked["b"]; !ok || entry.HubOnly {
+		t.Fatalf("linked b = %+v (present %v), want non-hub linked entry", entry, ok)
+	}
+	if bStmts := linkedStatements["b"]; len(bStmts) != 2 || bStmts[1].Text != "WHILE a zone is closed, the system SHALL treat parking as free." {
+		t.Fatalf("linkedStatements[b] = %+v, want both statements with text", bStmts)
 	}
 	for _, name := range []string{"c", "h1", "h2", "h3"} {
-		if entry, ok := linked[name]; !ok || !entry.HubOnly || len(entry.Statements) != 0 {
-			t.Fatalf("hub-only %s = %+v (present %v), want named without statements", name, entry, ok)
+		if entry, ok := linked[name]; !ok || !entry.HubOnly {
+			t.Fatalf("hub-only %s = %+v (present %v), want hub-only entry", name, entry, ok)
+		}
+		if _, present := linkedStatements[name]; present {
+			t.Fatalf("hub-only %s must not appear in linkedStatements", name)
 		}
 	}
 	if _, ok := linked["d"]; ok {
@@ -146,10 +153,88 @@ func TestComparisonMaterial(t *testing.T) {
 		consolidateOthers(record, snapshot, "a")
 		state := Derive(snapshot, record, nil, approvedView)
 		scope, _ := Scope(snapshot, state)
-		comparison, _ := comparisonOf(Comparisons(snapshot, record, state, scope), "a")
+		comparisons, _ := Comparisons(snapshot, record, state, scope)
+		comparison, _ := comparisonOf(comparisons, "a")
 		got := marks(comparison.Statements)
 		if got["R1.AC1"][:len(MarkUnverified)] != MarkUnverified || got["R1.AC2"][:len(MarkUnverified)] != MarkUnverified || got["R1.AC3"][:len(MarkAdded)] != MarkAdded {
 			t.Fatalf("marks without recorded texts = %#v", got)
+		}
+	})
+}
+
+func TestComparisonDeduplication(t *testing.T) {
+	hub := "docs/README.md"
+	a := withStatements(approvedFeature("a", fp("a-2")), map[string]string{"R1.AC1": "A active."})
+	a.Citations = Citations{
+		References: []Reference{{Feature: "b", ID: "R1.AC1"}, {Feature: "c", ID: "R1.AC1"}},
+		Files:      []FileCitation{{Path: hub}},
+	}
+	b := withStatements(approvedFeature("b", fp("b-2")), map[string]string{"R1.AC1": "B active."})
+	b.Citations = Citations{
+		References: []Reference{{Feature: "a", ID: "R1.AC1"}, {Feature: "c", ID: "R1.AC2"}},
+		Files:      []FileCitation{{Path: hub}},
+	}
+	c := withStatements(approvedFeature("c", fp("c-1")), map[string]string{"R1.AC1": "C one.", "R1.AC2": "C two."})
+	features := []FeatureSnapshot{a, b, c}
+	for _, name := range []string{"h1", "h2", "h3"} {
+		h := withStatements(approvedFeature(name, fp(name)), map[string]string{"R1.AC1": "Hub " + name + "."})
+		h.Citations.Files = []FileCitation{{Path: hub}}
+		features = append(features, h)
+	}
+	snapshot := Snapshot{Features: sortedFeatures(features)}
+	record := consolidatedRecord(map[string]RecordFeature{
+		"a": {State: StateConsolidated, RequirementsFingerprint: fp("a-1"), ActiveIDs: []string{"R1.AC1"}, Statements: map[string]string{"R1.AC1": "A old."}},
+		"b": {State: StateConsolidated, RequirementsFingerprint: fp("b-1"), ActiveIDs: []string{"R1.AC1"}, Statements: map[string]string{"R1.AC1": "B old."}},
+	})
+	consolidateOthers(record, snapshot, "a", "b")
+	state := Derive(snapshot, record, nil, approvedView)
+	scope, _ := Scope(snapshot, state)
+
+	comparisons, linkedStatements := Comparisons(snapshot, record, state, scope)
+	if len(comparisons) != 2 {
+		t.Fatalf("comparisons = %d, want 2", len(comparisons))
+	}
+	// Shared non-pending feature c appears once in linkedStatements, with its active statements in order.
+	if len(linkedStatements) != 1 {
+		t.Fatalf("linkedStatements keys = %d (%+v), want only c", len(linkedStatements), linkedStatements)
+	}
+	wantC := []ComparedStatement{{ID: "R1.AC1", Text: "C one."}, {ID: "R1.AC2", Text: "C two."}}
+	if !reflect.DeepEqual(linkedStatements["c"], wantC) {
+		t.Fatalf("linkedStatements[c] = %+v, want %+v", linkedStatements["c"], wantC)
+	}
+	// Pending linked features (a, b) and hub-only features are omitted from linkedStatements,
+	// while still listed in each pending feature's Linked slice.
+	for _, excluded := range []string{"a", "b", "h1", "h2", "h3"} {
+		if _, ok := linkedStatements[excluded]; ok {
+			t.Fatalf("%s must be omitted from linkedStatements", excluded)
+		}
+	}
+	compA, _ := comparisonOf(comparisons, "a")
+	linkedA := map[string]LinkedFeature{}
+	for _, item := range compA.Linked {
+		linkedA[item.Feature] = item
+	}
+	if _, ok := linkedA["b"]; !ok || linkedA["b"].HubOnly {
+		t.Fatalf("a.Linked missing non-hub pending b: %+v", compA.Linked)
+	}
+	if _, ok := linkedA["c"]; !ok || linkedA["c"].HubOnly {
+		t.Fatalf("a.Linked missing non-hub c: %+v", compA.Linked)
+	}
+	if h, ok := linkedA["h1"]; !ok || !h.HubOnly {
+		t.Fatalf("a.Linked h1 = %+v (ok=%v), want HubOnly=true", h, ok)
+	}
+
+	t.Run("nil when only pending or hub-only links exist", func(t *testing.T) {
+		p1 := withStatements(approvedFeature("p1", fp("p1-2")), map[string]string{"R1.AC1": "P1."})
+		p1.Citations.References = []Reference{{Feature: "p2", ID: "R1.AC1"}}
+		p2 := withStatements(approvedFeature("p2", fp("p2-2")), map[string]string{"R1.AC1": "P2."})
+		snap := Snapshot{Features: sortedFeatures([]FeatureSnapshot{p1, p2})}
+		rec := consolidatedRecord(map[string]RecordFeature{})
+		st := Derive(snap, rec, nil, approvedView)
+		sc, _ := Scope(snap, st)
+		_, ls := Comparisons(snap, rec, st, sc)
+		if ls != nil {
+			t.Fatalf("linkedStatements = %+v, want nil when all linked features are pending", ls)
 		}
 	})
 }
@@ -172,14 +257,14 @@ func TestRemovedStatementsWithText(t *testing.T) {
 	})
 	state := Derive(snapshot, record, nil, approvedView)
 	scope, _ := Scope(snapshot, state)
-	comparisons := Comparisons(snapshot, record, state, scope)
+	comparisons, linkedStatements := Comparisons(snapshot, record, state, scope)
 
 	payments, _ := comparisonOf(comparisons, "payments")
 	if got := marks(payments.Statements)["R1.AC3"]; got != MarkRemoved+": "+retry {
 		t.Fatalf("removed statement = %q, want it with its recorded text", got)
 	}
-	if len(payments.Linked) != 1 || payments.Linked[0].Feature != "notifications" || len(payments.Linked[0].Statements) != 1 {
-		t.Fatalf("payments linked = %+v, want notifications with its statement", payments.Linked)
+	if len(payments.Linked) != 1 || payments.Linked[0].Feature != "notifications" || len(linkedStatements["notifications"]) != 1 {
+		t.Fatalf("payments linked = %+v, linkedStatements = %+v, want notifications with its statement", payments.Linked, linkedStatements)
 	}
 	gone, ok := comparisonOf(comparisons, "gone")
 	if !ok || gone.Kind != ChangeRemoved || marks(gone.Statements)["R1.AC1"] != MarkRemoved+": WHEN asked, the system SHALL answer." {
@@ -193,7 +278,8 @@ func TestRemovedStatementsWithText(t *testing.T) {
 		})
 		state := Derive(snapshot, bare, nil, approvedView)
 		scope, _ := Scope(snapshot, state)
-		payments, _ := comparisonOf(Comparisons(snapshot, bare, state, scope), "payments")
+		comparisons, _ := Comparisons(snapshot, bare, state, scope)
+		payments, _ := comparisonOf(comparisons, "payments")
 		if got := marks(payments.Statements)["R1.AC3"]; got != MarkRemoved+": " {
 			t.Fatalf("removed statement without recorded text = %q", got)
 		}
@@ -219,7 +305,8 @@ func TestComparisonPreviousText(t *testing.T) {
 	consolidateOthers(record, snapshot, "fines")
 	state := Derive(snapshot, record, nil, approvedView)
 	scope, _ := Scope(snapshot, state)
-	comparison, ok := comparisonOf(Comparisons(snapshot, record, state, scope), "fines")
+	comparisons, _ := Comparisons(snapshot, record, state, scope)
+	comparison, ok := comparisonOf(comparisons, "fines")
 	if !ok {
 		t.Fatal("no comparison for fines")
 	}

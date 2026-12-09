@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (`consolidate --json` under `v0beta1`): linked statements are deduplicated in the consolidation report.** `walden consolidate` previously repeated the full active statements of every linked feature inside each pending feature's comparison block, in both text and JSON. Each pending feature under `Comparisons:` now lists one compact reference line per linked feature, and a single `Linked statements:` section (and `result.consolidation.linked_statements` in `--json`) lists each non-pending, non-hub linked feature once in lexicographical order. Linked features that are themselves pending are not repeated (their active statements already appear in `comparisons[]`), and `comparisons[].linked[]` keeps `{feature, hub_only, links}` without `comparisons[].linked[].statements`. `## Coherence Review` validation (`consolidate open` and `consolidate approve`) accepts the exact same active linked citations as before, across both `linked_statements` and pending features in `comparisons[]`.
+
 ## [0.18.0] - 2026-12-08
 
 ### Added

@@ -476,7 +476,7 @@ var commandRegistry = []commandSpec{
 		Details: []string{
 			"The cycle:",
 			"  1. walden status suggests a consolidation when two specifications changed their approved requirements since the last one, and reports it due at three or more; walden feature init and walden release check repeat the due warning. Warnings never block.",
-			"  2. walden consolidate (read-only) reports the pending changes, the features linked to them, deterministic findings and the comparisons: each changed statement with its previous text, next to the linked statements.",
+			"  2. walden consolidate (read-only) reports the pending changes, the features linked to them, deterministic findings, the comparisons (each changed statement with its previous text and its linked feature references) and a deduplicated Linked statements section listing each non-pending linked feature once.",
 			"  3. Compare each pending change with its linked statements. Record the outcome per pending feature under ## Coherence Review in .walden/contracts.md, citing the compared statements as `feature#ID` in inline code; propose fixes as normal revisions of the affected specifications; update the feature sections of the view.",
 			"  4. walden consolidate open puts the view in review; present it to the user.",
 			"  5. walden consolidate approve, only after the user's explicit approval, records the checkpoint; the pending count restarts from zero.",
@@ -490,7 +490,7 @@ var commandRegistry = []commandSpec{
 				Summary: "Report pending contract changes, the review scope, findings and comparisons (read-only; also plain walden consolidate)",
 				Details: []string{
 					"Read-only: writes nothing and runs no proofs.",
-					"Shows tracking, pending changes, backlog, threshold, view state, the review scope with link reasons and widely cited files, deterministic findings (missing-file, dangling-reference, reserved-reuse, view-mismatch, coherence-review), the comparisons and each feature's identifiers.",
+					"Shows tracking, pending changes, backlog, threshold, view state, the review scope with link reasons and widely cited files, deterministic findings (missing-file, dangling-reference, reserved-reuse, view-mismatch, coherence-review), the comparisons, the deduplicated linked statements (each non-pending linked feature listed once), and each feature's identifiers.",
 					"The next action names the step to take.",
 				},
 				BoolFlags: []flagSpec{jsonFlag},
