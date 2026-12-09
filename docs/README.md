@@ -17,7 +17,7 @@ Walden proves that your code meets its spec, and shows what is no longer proven 
 - **[The Daily Workflow](workflow.md)** — the command loop for authoring, approving, executing, reconciling, and certifying, phase by phase.
 - **[Brownfield Adoption](adoption.md)** — bringing a repository with existing specs into the current contract: `walden adopt`, triaging the partition, and retiring superseded eras.
 - **[Contract Consolidation](consolidation.md)** — keeping a growing portfolio consistent in small steps: pending contract changes, the bounded review scope, and the approved current-contract view.
-- **[CI Integration](ci.md)** — the generated validation workflow, evidence in pipelines, and gating releases on the certification verdict.
+- **[CI Integration](ci.md)** — the generated validation workflow, evidence and criterion traces in pull requests, pipeline stages, and gating releases on the certification verdict.
 - **[Parallel Branches](branches.md)** — several features in flight at once: what a merge does to evidence and approvals, how to resolve the conflicts it leaves under `.walden/`, and how to avoid most of them.
 
 ## Reference
