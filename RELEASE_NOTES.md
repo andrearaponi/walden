@@ -1,3 +1,88 @@
+## Walden v0.19.0
+
+`walden consolidate` now lists each linked feature's active statements once instead of repeating them under every pending feature — in both text and `--json` — and `docs/ci.md` adds a complete GitHub Actions recipe for publishing `walden release check` and `walden trace --markdown` directly in pull requests.
+
+### Deduplicated linked statements in `walden consolidate`
+
+Previously, every pending feature's `Comparisons:` block repeated the full active statement texts of every non-hub feature linked to it. When multiple pending changes touched shared contracts, the same linked specification appeared up to eight times in a single report, and features that were themselves pending appeared once as pending and again under every peer that linked to them.
+
+On a scratch repository where `billing` and `checkout` are both revised, cite each other, both cite `pricing`, and share `docs/README.md` with three other features, `walden consolidate` now prints:
+
+```text
+Comparisons:
+- billing (revised):
+    [changed] R1.AC1 WHEN an order settles, the system SHALL issue a PDF invoice.
+      was: WHEN an order settles, the system SHALL issue an invoice.
+  linked checkout: pending; statements in Comparisons
+  linked catalog: only through widely cited files; read its view entry
+  linked pricing: statements in Linked statements
+  linked returns: only through widely cited files; read its view entry
+  linked shipping: only through widely cited files; read its view entry
+- checkout (revised):
+    [changed] R1.AC1 WHEN a buyer confirms the cart, the system SHALL reserve stock for 15 minutes.
+      was: WHEN a buyer confirms the cart, the system SHALL reserve stock.
+  linked billing: pending; statements in Comparisons
+  linked catalog: only through widely cited files; read its view entry
+  linked pricing: statements in Linked statements
+  linked returns: only through widely cited files; read its view entry
+  linked shipping: only through widely cited files; read its view entry
+Linked statements:
+- pricing:
+    R1.AC1 The system SHALL quote every item in the customer's currency.
+    R1.AC2 The system SHALL apply tax after discounts.
+```
+
+Under `Comparisons:`, each linked feature takes one reference line naming where its statements live (`pending; statements in Comparisons`, `statements in Linked statements`, or the existing widely-cited-files note). A single `Linked statements:` section follows in lexicographical order by feature name and is omitted when empty.
+
+On a real 13-feature consolidation on a copy of this repository, report size drops from `645,898 B` to `210,240 B` (**−67%**) in text and from `1,122,420 B` to `425,220 B` (**−62%**) in `--json`.
+
+### Breaking (`consolidate --json` under `v0beta1`)
+
+In `walden consolidate --json`, linked statement texts move out of `result.consolidation.comparisons[].linked[].statements` into a deduplicated top-level map `result.consolidation.linked_statements` (`{ "<feature>": [{ "id", "text" }] }`, omitted when empty):
+
+```json
+{
+  "comparisons": [
+    {
+      "feature": "billing",
+      "kind": "revised",
+      "statements": [
+        {
+          "id": "R1.AC1",
+          "text": "WHEN an order settles, the system SHALL issue a PDF invoice.",
+          "mark": "changed",
+          "previous": "WHEN an order settles, the system SHALL issue an invoice."
+        }
+      ],
+      "linked": [
+        { "feature": "checkout", "links": [ ... ] },
+        { "feature": "catalog", "hub_only": true, "links": [ ... ] },
+        { "feature": "pricing", "links": [ ... ] }
+      ]
+    }
+  ],
+  "linked_statements": {
+    "pricing": [
+      { "id": "R1.AC1", "text": "The system SHALL quote every item in the customer's currency." },
+      { "id": "R1.AC2", "text": "The system SHALL apply tax after discounts." }
+    ]
+  }
+}
+```
+
+- `comparisons[].linked[]` keeps `feature`, `hub_only`, and `links`, and no longer carries `statements`.
+- Linked features that are themselves pending are omitted from `linked_statements`; their active statements appear in their own entry of `comparisons[]`.
+- `## Coherence Review` enforcement (`walden consolidate open` and `walden consolidate approve`) is unchanged: it accepts any active citation (`feature#ID`) from either `linked_statements` or a linked pending feature in `comparisons[]`, and still refuses removed statements and hub-only features.
+- `walden status`, `walden feature init`, `walden release check`, `walden validate`, `.walden/consolidation.json`, and `skill/walden/SKILL.md` are unchanged.
+
+### Pull request evidence and trace recipe (`docs/ci.md`)
+
+`docs/ci.md` now includes a complete GitHub Actions workflow (`## Evidence and trace in pull requests`) using only `walden` and `gh`:
+
+- Scopes to features touched under `.walden/specs/` or `.walden/evidence/` via `git diff`, keeping PR reports fast and readable even in repositories with hundreds of specifications.
+- Writes reports under `$RUNNER_TEMP` (outside the working tree), publishes `walden release check` and `walden trace --markdown` to `$GITHUB_STEP_SUMMARY` and a single updating PR comment (`<!-- walden:pr-evidence -->`), and exits with the gate status afterwards.
+- Handles fork pull requests safely, falls back to the job summary above 60 KB, and documents both ephemeral-runner verification and the read-only `--strict` committed-ledger variant.
+
 ## Walden v0.18.0
 
 `walden verify` without a feature name executes a repeated command once. v0.17.0 put the whole portfolio in one run and named what that run did not save: a command that several tasks or features repeat ran once for each of them, so a plan that ends every task with the same suite paid for the suite once per task. The run now lends the result of one execution to the later steps of other tasks that run the same command. Each of those steps is judged by its own expectations, and its record names the step that executed. A run with a feature name executes every step, as before.
