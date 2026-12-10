@@ -95,7 +95,7 @@ The report lists three kinds of hole, the criteria that lack a proof first:
 - `uncovered`: a criterion that a leaf names and no proof step covers, with the leaves that name it. They are the criteria `validate --json` lists under `proof_reference_coverage`.
 - `not-standing`: a statement covered by a step of a leaf whose state is neither `verified` nor `delivered`, with the leaf, the step and the state.
 
-The summary counts the holes of each kind, so a missing proof is told from a proof that is not standing. After a change to the code every regression proof is `stale-code` until `walden verify` runs again: a trace has no hole of the third kind at delivery, after a verify on the tree it reads.
+The summary counts the holes of each kind, so a missing proof is told from a proof that is not standing. After a change to the code every regression proof is `stale-code` until `walden verify` runs again: a trace has no hole of the third kind at delivery, after a verify on the tree it reads. Incoming statement links declared by other approved, fresh specifications (`qualifies`, `supersedes`, `retires`) annotate the targeted statements in text, inside the first cell of the five-column `--markdown` table, and in the additive `links` array in `--json`; statements with an incoming `supersedes` or `retires` link are excluded from holes, while `qualifies`-only statements keep their holes unchanged. Features with no incoming links keep byte-identical output.
 
 Three formats. Text by default: the summary, one entry for each statement and the holes. `--markdown` prints a table with one row for each pair of statement and proof step, then the holes, and nothing else: it is made to be pasted into a pull request. `--json` carries every field, with the design references of each leaf as the plan writes them; see the [JSON reference](json.md#trace-trace---json). Text and Markdown show a command of more than 120 characters cut to 120, the last one being `…`; JSON carries it whole. `--markdown` and `--json` cannot be combined.
 
@@ -193,7 +193,7 @@ See [Contract Consolidation](../consolidation.md) for the cycle; `walden consoli
 
 ### `walden consolidate report [--json]`
 
-Also plain `walden consolidate`. Read-only report: tracking state, pending contract changes, backlog, threshold (`none`, `suggested`, `due`), view state, the bounded review scope with link reasons and widely cited files, deterministic findings, the comparisons with deduplicated linked statements (each non-pending, non-hub linked feature listed once), and the defined identifiers of the scoped features. Writes nothing, runs no proofs or probes; exit `0` unless the specs directory is unreadable.
+Also plain `walden consolidate`. Read-only report: tracking state, pending contract changes, backlog, threshold (`none`, `suggested`, `due`), view state, the bounded review scope with link reasons and widely cited files, deterministic findings, the comparisons with deduplicated linked statements (each non-pending, non-hub linked feature listed once), effective declared statement links touching the scope (`Statement links:`), and the defined identifiers of the scoped features. Writes nothing, runs no proofs or probes; exit `0` unless the specs directory is unreadable.
 
 ### `walden consolidate start [--json]`
 

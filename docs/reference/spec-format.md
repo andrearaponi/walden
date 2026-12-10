@@ -90,6 +90,16 @@ A condition keyword — `WHERE`, `WHILE` (or `DURING`), `WHEN`, `IF` — opens a
 
 One `SHALL` per criterion (two SHALLs = two criteria); every clause needs text, and `IF` requires a matching `THEN` before the `SHALL`. The validator reports the form distribution and warns when no criterion has an unwanted-behavior (IF/THEN) clause, in any form — failure modes deserve criteria too. It also warns on clauses out of the EARS order, and on a criterion whose subject, the text between its last clause and `SHALL`, is the pronoun `it` or `they`, which leaves the reader to guess the component that responds. EARS warnings never fail validation; per criterion, they appear in the `ears_validation` entries of `walden validate --json`. IDs are the traceability currency: tasks and proofs reference them, and they should never be renumbered once referenced.
 
+### Impact On Existing Contracts
+
+An optional `### Impact On Existing Contracts` subsection under `## Introduction` can hold a Markdown pipe table (`| Operation | Existing contract | Proposed effect |`) declaring how the specification affects statements of earlier specifications:
+
+- `Qualify` → `qualifies` (the older statement stays active, narrowed or extended)
+- `Supersede` or `Replace` → `supersedes` (the newer specification replaces the older statement)
+- `Retire` → `retires` (the older statement is retired without a successor)
+
+`Add`, `Preserve`, unrecognized operations, and fenced code blocks emit no links. Each `` `feature#ID` `` span in the existing-contract column becomes one link, taking effect only while the declaring `requirements.md` is approved and fresh. Older specification files are never modified. See [Contract Consolidation](../consolidation.md#declared-statement-links).
+
 ## `design.md`
 
 The validator requires six headings, checked for presence:

@@ -22,6 +22,7 @@ const traceHelp = `Usage:
 
   A row is one statement, a criterion or a non-functional requirement or constraint the plan names, with one proof step whose covers lists it and the evidence state of the leaf task that step belongs to.
   A hole is a criterion that no leaf task names (unnamed), a criterion that no proof step covers (uncovered), or a covered statement whose leaf task is neither verified nor delivered (not-standing).
+  Incoming supersedes or retires links declared in approved, fresh specifications exclude a statement from holes; qualifies links annotate the statement and keep its holes unchanged.
   The summary counts the holes of each kind, and they are listed in that order: the criteria that lack a proof come first.
   Text by default; --markdown prints a table and the holes, to paste into a pull request; --json carries every field.
   Text and --markdown show a command of more than 120 characters cut to 120, the last one being …; --json carries it whole, with the design references of each leaf task as the plan writes them.

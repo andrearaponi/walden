@@ -70,6 +70,16 @@ var approvedGuideDelta = []guideReplacement{
 		New: "| `walden verify <feature>` | Re-prove completed tasks whose evidence is no longer verified. |\n" +
 			"| `walden verify` | On CLI v0.17.0 or newer, re-prove every feature in one run, on one code identity: for a checkpoint on the whole portfolio, after a merge or before a release. " +
 			"A run that becomes contaminated starts no further proof. Work on one feature keeps to `walden verify <feature>`. |"},
+	// Approved separately, with contract-statement-links (T3a): no evaluation
+	// measured these two additions. Both anchors are untouched by other
+	// replacements, so the delta reverts in any order.
+	{Old: "If that observation cannot be stated, clarify or rewrite the criterion before requesting approval.",
+		New: "If that observation cannot be stated, clarify or rewrite the criterion before requesting approval.\n" +
+			"- When a feature qualifies, supersedes, or retires statements of earlier approved specifications, declare them in a `### Impact On Existing Contracts` table (`| Operation | Existing contract | Proposed effect |`) under `## Introduction` using `Qualify`, `Supersede` (or `Replace`), or `Retire` with `` `feature#ID` `` references in the second column (`Add` and `Preserve` stay informational). " +
+			"Where `walden trace --help` describes declared statement links, those links take effect once `requirements.md` is approved and fresh without editing the older specification."},
+	{Old: "Propose every fix as a revision of the affected specification through its normal review path.",
+		New: "Propose every fix as a revision of the affected specification through its normal review path. " +
+			"Where the report lists `Statement links:` already declared by an approved, fresh specification, do not propose a text-only revision of the older specification for those declared links; propose revisions only for contradictions, undeclared qualifications, or missing behavior changes."},
 }
 
 // applyGuideDelta applies the replacements, or reverts them, requiring each
