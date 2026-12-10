@@ -20,6 +20,7 @@ type FeatureSnapshot struct {
 	Definitions         Definitions
 	Statements          map[string]string
 	Citations           Citations
+	DeclaredLinks       []StatementLink
 	LoadError           string
 }
 
@@ -82,6 +83,7 @@ func LoadSnapshot(root string) (Snapshot, error) {
 			feature.Definitions = DefinedIdentifiers(document.Body)
 			feature.Statements = StatementTexts(document.Body)
 			feature.Citations = ParseCitations(document.Body)
+			feature.DeclaredLinks = ParseStatementLinks(entry.Name(), document.Body)
 		}
 		snapshot.Features = append(snapshot.Features, feature)
 	}

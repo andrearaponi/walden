@@ -399,6 +399,14 @@ func consolidationReportView(report consolidate.Report) *output.ConsolidationSta
 			view.LinkedStatements[feature] = statements(items)
 		}
 	}
+	for _, link := range report.StatementLinks {
+		view.StatementLinks = append(view.StatementLinks, output.ConsolidationStatementLink{
+			Kind:          link.Kind,
+			Source:        link.Source,
+			TargetFeature: link.TargetFeature,
+			TargetID:      link.TargetID,
+		})
+	}
 	return view
 }
 

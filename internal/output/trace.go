@@ -41,6 +41,28 @@ func holeText(hole trace.Hole) string {
 	}
 }
 
+func traceLinksText(links []trace.StatementLink) string {
+	if len(links) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(links))
+	for _, link := range links {
+		parts = append(parts, fmt.Sprintf("%s by %s", linkPastTense(link.Kind), link.By))
+	}
+	return " [" + strings.Join(parts, ", ") + "]"
+}
+
+func traceLinksMarkdown(links []trace.StatementLink) string {
+	if len(links) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(links))
+	for _, link := range links {
+		parts = append(parts, fmt.Sprintf("%s by `%s`", linkPastTense(link.Kind), link.By))
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
+}
+
 // printTrace renders the trace section of a text result: one entry for each
 // statement with its proof steps, then the holes.
 func printTrace(w io.Writer, report *trace.Report) {
@@ -49,7 +71,7 @@ func printTrace(w io.Writer, report *trace.Report) {
 	}
 	_, _ = fmt.Fprintln(w, "Trace:")
 	for _, statement := range report.Statements {
-		_, _ = fmt.Fprintf(w, "- %s: named by %s\n", statement.ID, namedBy(statement.NamedBy))
+		_, _ = fmt.Fprintf(w, "- %s%s: named by %s\n", statement.ID, traceLinksText(statement.Links), namedBy(statement.NamedBy))
 		for _, proof := range statement.Proofs {
 			mark := ""
 			if proof.Delivery {
@@ -79,7 +101,7 @@ func PrintTraceMarkdown(w io.Writer, report trace.Report) {
 	_, _ = fmt.Fprintln(w, "| Statement | Named by | Proof step | Evidence | Command |")
 	_, _ = fmt.Fprintln(w, "| --- | --- | --- | --- | --- |")
 	for _, statement := range report.Statements {
-		first := fmt.Sprintf("| `%s` | %s |", statement.ID, namedBy(statement.NamedBy))
+		first := fmt.Sprintf("| `%s`%s | %s |", statement.ID, traceLinksMarkdown(statement.Links), namedBy(statement.NamedBy))
 		if len(statement.Proofs) == 0 {
 			_, _ = fmt.Fprintf(w, "%s | | |\n", first)
 			continue

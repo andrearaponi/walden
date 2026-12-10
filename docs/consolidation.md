@@ -17,6 +17,18 @@ Finding a contradiction needs both sides in front of the reviewer. For each pend
 
 The record keeps the statement texts of every consolidated or backlog feature for this purpose. Records written before statement texts existed still report removals, without wording.
 
+## Declared statement links
+
+A newer specification can declare how it affects older statements directly in its `### Impact On Existing Contracts` table (`| Operation | Existing contract | Proposed effect |`), without reopening or editing older specification files. The CLI recognizes four operations (case-insensitive) over each `` `feature#ID` `` target in the existing-contract column:
+
+- `Qualify` → `qualifies`: the older statement stays active, narrowed or extended by the newer specification.
+- `Supersede` or `Replace` → `supersedes`: the newer specification replaces the older statement.
+- `Retire` → `retires`: the older statement is retired without a successor.
+
+`Add`, `Preserve`, unrecognized operations, and fenced example tables emit no links. Links take effect only while the declaring specification's `requirements.md` is **approved and fresh** — draft, in-review, and stale specifications are ignored, and no effective dates are used. Self-links and reciprocal `supersedes` conflicts are reported as advisory `statement-link` findings.
+
+In `walden consolidate`, effective links touching the review scope appear under `Statement links:` (and `result.consolidation.statement_links` in JSON) and annotate matching entries in `Linked statements:`. In `walden trace`, incoming `supersedes` and `retires` links exclude the targeted statement from holes, while `qualifies` links annotate the statement and keep its holes unchanged. `walden verify` and `walden release check` verdicts stay unchanged in this increment.
+
 ## Coherence review
 
 While changes are pending, the view carries a `## Coherence Review` section: one `### <feature>` entry per pending feature with the outcome of comparing that change with its linked statements, the inconsistencies found or none, citing the linked statements compared as `feature#ID` in inline code. Until it is complete the report lists `coherence-review` findings as the remaining work, and `walden consolidate open` and `walden consolidate approve` refuse, naming each feature whose entry is missing, empty, duplicated or cites none of its linked statements, and any entry for a feature without pending changes. With nothing pending, the section is not checked. You read the review together with the contracts it explains when you approve the view.

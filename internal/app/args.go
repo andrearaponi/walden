@@ -395,6 +395,7 @@ var commandRegistry = []commandSpec{
 		Details: []string{
 			"A row is one statement, a criterion or a non-functional requirement or constraint the plan names, with one proof step whose covers lists it and the evidence state of the leaf task that step belongs to.",
 			"A hole is a criterion that no leaf task names (unnamed), a criterion that no proof step covers (uncovered), or a covered statement whose leaf task is neither verified nor delivered (not-standing).",
+			"Incoming supersedes or retires links declared in approved, fresh specifications exclude a statement from holes; qualifies links annotate the statement and keep its holes unchanged.",
 			"The summary counts the holes of each kind, and they are listed in that order: the criteria that lack a proof come first.",
 			"Text by default; --markdown prints a table and the holes, to paste into a pull request; --json carries every field.",
 			"Text and --markdown show a command of more than 120 characters cut to 120, the last one being …; --json carries it whole, with the design references of each leaf task as the plan writes them.",
@@ -490,7 +491,7 @@ var commandRegistry = []commandSpec{
 				Summary: "Report pending contract changes, the review scope, findings and comparisons (read-only; also plain walden consolidate)",
 				Details: []string{
 					"Read-only: writes nothing and runs no proofs.",
-					"Shows tracking, pending changes, backlog, threshold, view state, the review scope with link reasons and widely cited files, deterministic findings (missing-file, dangling-reference, reserved-reuse, view-mismatch, coherence-review), the comparisons, the deduplicated linked statements (each non-pending linked feature listed once), and each feature's identifiers.",
+					"Shows tracking, pending changes, backlog, threshold, view state, the review scope with link reasons and widely cited files, deterministic findings (missing-file, dangling-reference, reserved-reuse, view-mismatch, coherence-review, statement-link), the comparisons, the deduplicated linked statements (each non-pending linked feature listed once), Statement links declared in approved, fresh ### Impact On Existing Contracts tables (Qualify, Supersede/Replace, Retire), and each feature's identifiers.",
 					"The next action names the step to take.",
 				},
 				BoolFlags: []flagSpec{jsonFlag},

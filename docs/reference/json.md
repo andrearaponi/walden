@@ -355,10 +355,11 @@ All additions remain optional for consumers of older compatible CLIs: missing fi
 | `problem`, `remedy` | string | Present when `tracking` is `unknown`. |
 | `scope` | array | Report only: `{feature, pending, hub_only, links}`; `links[]` are `{kind, feature, path}` with kind `cited-by`, `cites`, or `shared-file`. |
 | `hubs` | array | Report only: `{path, features}` for files cited by at least five features. |
-| `findings` | array | Report only: `{kind, feature, id, subject, message}` with kind `missing-file`, `dangling-reference`, `reserved-reuse`, `view-mismatch`, or `coherence-review`. Advisory, except that `consolidate open` and `consolidate approve` refuse while `view-mismatch` or `coherence-review` findings remain. |
+| `findings` | array | Report only: `{kind, feature, id, subject, message}` with kind `missing-file`, `dangling-reference`, `reserved-reuse`, `view-mismatch`, `coherence-review`, or `statement-link`. Advisory, except that `consolidate open` and `consolidate approve` refuse while `view-mismatch` or `coherence-review` findings remain. |
 | `identifiers` | object | Report only: defined criterion, NFR and constraint identifiers per scoped feature. |
 | `comparisons` | array | Report only: per pending feature `{feature, kind, statements, linked}`. `statements[]` are `{id, text, mark, previous}` with mark `added`, `changed`, `unchanged`, `unverified` (recorded without text) or `removed` (with the recorded text); `previous` carries the recorded text of a `changed` statement and is omitted otherwise. `linked[]` are `{feature, hub_only, links}` without `statements`. |
 | `linked_statements` | object | Report only: `{feature: [{id, text}]}` listing each non-pending, non-hub linked feature once with its current active statements in definition order. Linked features that are themselves pending appear only in `comparisons`; hub-only features are omitted. Omitted when empty. |
+| `statement_links` | array | Report only: effective declared statement links touching the review scope, `{kind, source, target_feature, target_id}` with kind `qualifies`, `supersedes`, or `retires`, sorted by `(target_feature, target_id, source, kind)`. Omitted when empty. |
 
 Warnings about a suggested or due consolidation, a stale view or an unknown state appear in `result.warnings` of `status` and the report; `feature init` adds only the due warning, and `release check` uses `release.repository_warnings`.
 
@@ -381,6 +382,7 @@ A statement:
 | `kind` | string | `criterion`, `nfr` or `constraint`. |
 | `named_by` | string[] | The leaf tasks whose `Requirements` line names the statement; empty when none does. |
 | `proofs` | array | The proof steps whose `covers` lists the statement; empty when none does. |
+| `links` | array | Optional (omitted when empty): effective incoming statement links from other approved, fresh specifications, `{kind, by}` with kind `qualifies`, `supersedes`, or `retires`, sorted by `(by, kind)`. |
 
 A proof step:
 

@@ -68,6 +68,7 @@ type Report struct {
 	Identifiers      map[string][]string
 	Comparisons      []Comparison
 	LinkedStatements map[string][]ComparedStatement
+	StatementLinks   []StatementLink
 }
 
 // BuildReport assembles the bounded scope, the deterministic findings and the
@@ -77,9 +78,20 @@ func BuildReport(root string, snapshot Snapshot, record *Record, state State) Re
 	report.Scope, report.Hubs = Scope(snapshot, state)
 	report.Findings = append(report.Findings, MissingCitedFiles(root, snapshot)...)
 	report.Findings = append(report.Findings, DanglingReferences(snapshot)...)
+	effectiveLinks, linkFindings := EffectiveStatementLinks(snapshot)
+	report.Findings = append(report.Findings, linkFindings...)
 	if state.Tracking == TrackingActive {
 		report.Findings = append(report.Findings, ReservedReuse(snapshot, record)...)
 		report.Comparisons, report.LinkedStatements = Comparisons(snapshot, record, state, report.Scope)
+		inScope := map[string]bool{}
+		for _, entry := range report.Scope {
+			inScope[entry.Feature] = true
+		}
+		for _, link := range effectiveLinks {
+			if inScope[link.Source] || inScope[link.TargetFeature] {
+				report.StatementLinks = append(report.StatementLinks, link)
+			}
+		}
 	}
 	for _, entry := range report.Scope {
 		if feature, ok := snapshot.Feature(entry.Feature); ok && feature.HasRequirements {

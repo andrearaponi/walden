@@ -39,13 +39,21 @@ type Report struct {
 	Holes      []Hole      `json:"holes"`
 }
 
+// StatementLink is one effective incoming link declared by another approved,
+// fresh specification against a statement of this feature.
+type StatementLink struct {
+	Kind string `json:"kind"`
+	By   string `json:"by"`
+}
+
 // Statement is one listed statement with the leaves that name it and the
 // proof steps that cover it.
 type Statement struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	NamedBy []string `json:"named_by"`
-	Proofs  []Proof  `json:"proofs"`
+	ID      string          `json:"id"`
+	Kind    string          `json:"kind"`
+	NamedBy []string        `json:"named_by"`
+	Proofs  []Proof         `json:"proofs"`
+	Links   []StatementLink `json:"links,omitempty"`
 }
 
 // Proof is one proof step that covers a statement, with the evidence state
@@ -90,6 +98,8 @@ type Inputs struct {
 	// The reading walden validate judges: the criteria that no Requirements
 	// line names and the criteria that no proof step covers.
 	Unnamed, Uncovered []string
+	// Effective incoming contract links per statement ID, sorted by (By, Kind).
+	Links map[string][]StatementLink
 }
 
 // The states of a leaf whose proof is standing. Every other state is a hole
@@ -159,14 +169,29 @@ func Build(in Inputs) Report {
 		}
 	}
 
+	isSupersededOrRetired := func(links []StatementLink) bool {
+		for _, link := range links {
+			if link.Kind == "supersedes" || link.Kind == "retires" {
+				return true
+			}
+		}
+		return false
+	}
+
 	listed := map[string]bool{}
 	list := func(id, kind string) {
 		statement := Statement{ID: id, Kind: kind, NamedBy: []string{}, Proofs: []Proof{}}
 		statement.NamedBy = append(statement.NamedBy, namedBy[id]...)
 		statement.Proofs = append(statement.Proofs, proofs[id]...)
+		if links := in.Links[id]; len(links) > 0 {
+			statement.Links = append([]StatementLink{}, links...)
+		}
 		report.Statements = append(report.Statements, statement)
 		listed[id] = true
 
+		if isSupersededOrRetired(statement.Links) {
+			return
+		}
 		if kind == KindCriterion {
 			coverageHole(id)
 		}
@@ -184,7 +209,7 @@ func Build(in Inputs) Report {
 		kind string
 	}{{in.NFRs, KindNFR}, {in.Constraints, KindConstraint}} {
 		for _, id := range group.ids {
-			if len(namedBy[id]) > 0 || len(proofs[id]) > 0 {
+			if len(namedBy[id]) > 0 || len(proofs[id]) > 0 || len(in.Links[id]) > 0 {
 				list(id, group.kind)
 			}
 		}

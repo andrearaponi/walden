@@ -24,8 +24,18 @@ type ConsolidationStatus struct {
 	Identifiers      map[string][]string                 `json:"identifiers,omitempty"`
 	Comparisons      []ConsolidationComparison           `json:"comparisons,omitempty"`
 	LinkedStatements map[string][]ConsolidationStatement `json:"linked_statements,omitempty"`
+	StatementLinks   []ConsolidationStatementLink        `json:"statement_links,omitempty"`
 	// Brief renders one text line, and only when there is something to say.
 	Brief bool `json:"-"`
+}
+
+// ConsolidationStatementLink is one effective declared link touching the
+// consolidation review scope.
+type ConsolidationStatementLink struct {
+	Kind          string `json:"kind"`
+	Source        string `json:"source"`
+	TargetFeature string `json:"target_feature"`
+	TargetID      string `json:"target_id"`
 }
 
 // ConsolidationChange is one pending contract change.
@@ -188,6 +198,11 @@ func printConsolidation(w io.Writer, status *ConsolidationStatus) {
 		}
 	}
 	if len(status.LinkedStatements) > 0 {
+		linksByTarget := map[string][]string{}
+		for _, link := range status.StatementLinks {
+			key := link.TargetFeature + "#" + link.TargetID
+			linksByTarget[key] = append(linksByTarget[key], fmt.Sprintf("%s by %s", linkPastTense(link.Kind), link.Source))
+		}
 		_, _ = fmt.Fprintln(w, "Linked statements:")
 		features := make([]string, 0, len(status.LinkedStatements))
 		for feature := range status.LinkedStatements {
@@ -197,8 +212,18 @@ func printConsolidation(w io.Writer, status *ConsolidationStatus) {
 		for _, feature := range features {
 			_, _ = fmt.Fprintf(w, "- %s:\n", feature)
 			for _, statement := range status.LinkedStatements[feature] {
-				_, _ = fmt.Fprintf(w, "    %s %s\n", statement.ID, statement.Text)
+				suffix := ""
+				if tags := linksByTarget[feature+"#"+statement.ID]; len(tags) > 0 {
+					suffix = " [" + strings.Join(tags, ", ") + "]"
+				}
+				_, _ = fmt.Fprintf(w, "    %s %s%s\n", statement.ID, statement.Text, suffix)
 			}
+		}
+	}
+	if len(status.StatementLinks) > 0 {
+		_, _ = fmt.Fprintln(w, "Statement links:")
+		for _, link := range status.StatementLinks {
+			_, _ = fmt.Fprintf(w, "- %s#%s %s by %s\n", link.TargetFeature, link.TargetID, linkPastTense(link.Kind), link.Source)
 		}
 	}
 	if len(status.Identifiers) > 0 {
@@ -216,4 +241,17 @@ func joinedSuffix(items []string) string {
 		return ""
 	}
 	return " (" + strings.Join(items, ", ") + ")"
+}
+
+func linkPastTense(kind string) string {
+	switch kind {
+	case "qualifies":
+		return "qualified"
+	case "supersedes":
+		return "superseded"
+	case "retires":
+		return "retired"
+	default:
+		return kind
+	}
 }
