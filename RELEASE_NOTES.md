@@ -1,3 +1,76 @@
+## Walden v0.20.0
+
+Walden now understands declared statement links (`Qualify`, `Supersede`/`Replace`, `Retire`) written in approved, fresh `### Impact On Existing Contracts` tables — surfacing them in `walden consolidate` and `walden trace`, and deriving a read-only `superseded` evidence state across `walden verify`, `walden adopt`, `walden release check`, `walden evidence status`, `walden task status`, and `walden trace` without editing older specification files or bumping the evidence ledger schema.
+
+### Declared statement links (`### Impact On Existing Contracts`)
+
+In repositories with dozens or hundreds of specifications, newer features regularly qualify, supersede, or retire individual statements of older specifications. Previously, the CLI saw only unstructured citations, so older criteria stayed listed as trace holes and obsolete proofs kept running or blocking certification unless someone reopened and rewrote the older specification.
+
+Now, when an approved, fresh `requirements.md` contains a `### Impact On Existing Contracts` Markdown table (`| Operation | Existing contract | Proposed effect |`), the CLI parses each `` `feature#ID` `` target in the second column for three canonical operations (case-insensitive):
+
+- `Qualify` → `qualifies` (the older statement stays active, narrowed or extended)
+- `Supersede` or `Replace` → `supersedes` (the newer specification replaces the older statement)
+- `Retire` → `retires` (the older statement is retired without a successor)
+
+`Add`, `Preserve`, unrecognized operations, and fenced example tables emit no links. Links take effect **only while the declaring `requirements.md` is approved and fresh** — draft, in-review, and stale specifications have no effect, and no calendar effective dates are used. Self-links and reciprocal `supersedes` conflicts produce advisory `statement-link` findings in `walden consolidate`.
+
+- **`walden consolidate`:** emits scoped effective links in `Statement links:` (and additive `result.consolidation.statement_links` in JSON, omitted when empty) and annotates matching entries in `Linked statements:`.
+- **`walden trace`:** attaches incoming links to targeted statements (text annotation, inside the first cell of the five-column `--markdown` table, and additive `links` in JSON) and excludes statements with an incoming `supersedes` or `retires` link from trace holes while keeping `qualifies`-only holes unchanged. Features without incoming links keep byte-identical output.
+
+### Breaking (gate criteria contract): derived `superseded` task state
+
+Any leaf task that names or covers at least one defined statement and whose referenced defined statements **all** carry an effective incoming `supersedes` or `retires` link from newer approved, fresh specifications now derives evidence state **`superseded`** at read time — with `superseded_by` in JSON, zero ledger writes or schema changes, zero extra `git` invocations on non-strict paths, and older specification files untouched. Leaves with no defined statements, mixed leaves (even one active statement remaining), `qualifies`-only leaves, and links from unapproved or stale specifications stay unchanged (fail-closed).
+
+On a scratch repository where `invoicing` has task `1.1` (`R1.AC1`, `C1` — whose obsolete proof now fails), task `1.2` (`R1.AC2` — still active), and unchecked task `1.3` (`R1.AC3` — never implemented), once `pdf-invoices` declares `Supersede` on `invoicing#R1.AC1`, `invoicing#C1` and `Retire` on `invoicing#R1.AC3` and its requirements are approved and fresh:
+
+```text
+$ walden verify invoicing
+Summary: verification passed for invoicing: 1 task(s) re-proven, 0 skipped as verified, 2 superseded
+Scope: feature: invoicing; guarantee: walden/evidence-integrity/v2
+Evidence:
+- 1.2: verified [binding=current code=current execution=supported]
+Superseded: 1.1 (superseded by pdf-invoices), 1.3 (retired by pdf-invoices)
+Exit code: 0
+```
+
+After committing the declaring specification and refreshed ledger:
+
+```text
+$ walden release check invoicing --strict
+Summary: RELEASABLE — 1 feature(s) certified [feature: invoicing], 2 superseded task(s) not proven again, commit 0211785b3769
+Release:
+Scope: feature: invoicing; guarantee: walden/evidence-integrity/v2
+- committed input binding: matched
+- invoicing: chain=pass validation=pass decisions=pass evidence=pass
+  - 1.1: superseded (superseded by pdf-invoices)
+  - 1.2: verified [binding=current code=current execution=supported]
+  - 1.3: superseded (retired by pdf-invoices)
+- worktree: clean
+Exit code: 0
+```
+
+And `walden trace invoicing --markdown`:
+
+```markdown
+| Statement | Named by | Proof step | Evidence | Command |
+| --- | --- | --- | --- | --- |
+| `R1.AC1` (superseded by `pdf-invoices`) | 1.1 | 1.1 step 1 | superseded | `sh -c "test -f plaintext_only"` |
+| `R1.AC2` | 1.2 | 1.2 step 1 | verified | `sh -c "echo recorded"` |
+| `R1.AC3` (retired by `pdf-invoices`) | 1.3 | 1.3 step 1 | superseded | `sh -c "exit 1"` |
+| `C1` (superseded by `pdf-invoices`) | 1.1 | 1.1 step 1 | superseded | `sh -c "test -f plaintext_only"` |
+
+Holes: none
+```
+
+- **`walden verify` (named and portfolio):** skips `superseded` tasks with or without `--all` or `--check` without touching their ledgers (reporting them in `Superseded:` and additive `superseded` JSON). `--task <id>` refuses a `superseded` task before any probe, proof, or write.
+- **`walden adopt`:** excludes `superseded` tasks from `re-prove` counts and `--apply` proof execution.
+- **`walden release check`:** accepts `superseded` tasks (completed or unchecked) without blocking or counting them as pending, states their count in releasable summaries, and under `--strict` binds every declaring specification's `requirements.md` to `HEAD`.
+- **`walden evidence status` & `walden task status`:** report `superseded` consistently with no staleness explanations, no non-verified evidence warnings, and unchecked `superseded` leaves skipped as runnable tasks.
+
+### Updated skill guide (`skill/walden/SKILL.md`)
+
+`skill/walden/SKILL.md` now instructs agents under `Requirements` to declare `Qualify`, `Supersede`/`Replace`, and `Retire` links in `### Impact On Existing Contracts`, under `Consolidation` not to propose text-only revisions of older specifications for links already declared in `Statement links:`, and under `Execute And Recover` documents the derived `superseded` evidence state. Update the guide independently with `npx skills update walden`.
+
 ## Walden v0.19.0
 
 `walden consolidate` now lists each linked feature's active statements once instead of repeating them under every pending feature — in both text and `--json` — and `docs/ci.md` adds a complete GitHub Actions recipe for publishing `walden release check` and `walden trace --markdown` directly in pull requests.
