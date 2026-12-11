@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/andrearaponi/walden/internal/consolidate"
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/proofchain"
 	"github.com/andrearaponi/walden/internal/shell"
@@ -107,6 +109,8 @@ func evidenceWarnings(ctx context.Context, root string, feature spec.Feature) []
 	}
 
 	current, leafs := evidence.FeatureInputs(feature, tree)
+	snapshot, _ := consolidate.LoadSnapshot(root)
+	applySupersededLinks(snapshot, feature, tree, leafs)
 	anyCompleted := false
 	for _, task := range leafs {
 		if task.Completed {
@@ -125,9 +129,9 @@ func evidenceWarnings(ctx context.Context, root string, feature spec.Feature) []
 	evidence.ResolvePlans(ctx, identityRunner, root, feature, ledger, &current, "")
 	notVerified := []string{}
 	for _, derived := range evidence.Derive(ledger, current, identity, identityOK, leafs) {
-		// A delivered task is not among the tasks that are not verified: its
-		// proof attested a delivery and is not run again.
-		if derived.State == evidence.StateVerified || derived.State == evidence.StatePending || derived.State == evidence.StateDelivered {
+		// A delivered or superseded task is not among the tasks that are not
+		// verified: its proof is not run again.
+		if derived.State == evidence.StateVerified || derived.State == evidence.StatePending || derived.State == evidence.StateDelivered || derived.State == evidence.StateSuperseded {
 			continue
 		}
 		notVerified = append(notVerified, fmt.Sprintf("%s (%s): %s", derived.TaskID, derived.State, derived.GapSummary()))
@@ -159,8 +163,15 @@ func ResolveExecutionReadiness(feature spec.Feature) (ExecutionReadiness, error)
 		return ExecutionReadiness{}, err
 	}
 
+	var supersededTasks map[string][]consolidate.StatementLink
+	if repoRoot := rootFromFeature(feature); repoRoot != "" {
+		if snapshot, snapErr := consolidate.LoadSnapshot(repoRoot); snapErr == nil {
+			supersededTasks = consolidate.SupersededTaskLinks(snapshot, feature, tree.LeafTasks())
+		}
+	}
+
 	for _, task := range tree.LeafTasks() {
-		if task.Completed {
+		if task.Completed || len(supersededTasks[task.ID]) > 0 {
 			continue
 		}
 
@@ -184,6 +195,27 @@ func ResolveExecutionReadiness(feature spec.Feature) (ExecutionReadiness, error)
 	readiness.Blockers = []string{"implementation plan has no remaining runnable leaf tasks"}
 	readiness.NextAction = "No runnable tasks remain; implementation plan is complete"
 	return readiness, nil
+}
+
+// rootFromFeature derives the Walden root directory from a loaded feature's
+// `.walden/specs/<name>` path without changing ResolveExecutionReadiness's signature.
+func rootFromFeature(feature spec.Feature) string {
+	dir := feature.Root
+	if dir == "" && feature.Requirements.Path != "" {
+		dir = filepath.Dir(feature.Requirements.Path)
+	}
+	if dir == "" {
+		return ""
+	}
+	specsDir := filepath.Dir(dir)
+	if filepath.Base(specsDir) != "specs" {
+		return ""
+	}
+	waldenDir := filepath.Dir(specsDir)
+	if filepath.Base(waldenDir) != ".walden" {
+		return ""
+	}
+	return filepath.Dir(waldenDir)
 }
 
 func executionBlockers(state FeatureState) (string, []string) {

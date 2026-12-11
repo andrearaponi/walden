@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/andrearaponi/walden/internal/consolidate"
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/spec"
 )
@@ -69,9 +70,10 @@ func ReadFeatureEvidence(ctx context.Context, root, featureName string) (Feature
 	}
 
 	code := captureCodeIdentity(ctx, root)
+	reqSnapshot, _ := consolidate.LoadSnapshot(root)
 	return FeatureEvidence{
 		Feature:  snapshot.Feature,
 		Tree:     tree,
-		Evidence: deriveLeafEvidence(ctx, root, snapshot.Feature, tree, snapshot.Ledger, code.digest, code.ok, code.commit),
+		Evidence: deriveLeafEvidence(ctx, root, snapshot.Feature, tree, snapshot.Ledger, code.digest, code.ok, code.commit, reqSnapshot),
 	}, nil
 }

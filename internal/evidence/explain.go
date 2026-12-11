@@ -126,7 +126,7 @@ func Explain(record Record, entry TaskEvidence, input ExplainInput) *Explanation
 	// A delivered task is not explained. That the code and the documents
 	// moved on since the delivery is what the state allows, not a difference
 	// to account for.
-	if entry.State == StateDelivered {
+	if entry.State == StateDelivered || entry.State == StateSuperseded {
 		return nil
 	}
 	explanation := &Explanation{

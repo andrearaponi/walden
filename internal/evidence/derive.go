@@ -14,7 +14,18 @@ const (
 	// was attested on a commit. It is never reported as verified: the proof
 	// is not expected to pass on later code, and is not run again.
 	StateDelivered = "delivered"
+	// StateSuperseded is the state of a leaf task whose referenced defined
+	// statements are all superseded or retired by newer approved, fresh
+	// specifications. It is purely derived and never stored in the ledger.
+	StateSuperseded = "superseded"
 )
+
+// ContractLink identifies one declaring specification that supersedes or
+// retires the statements of a task.
+type ContractLink struct {
+	Kind string `json:"kind"`
+	By   string `json:"by"`
+}
 
 type ChainFingerprints struct {
 	Requirements string
@@ -38,6 +49,9 @@ type LeafTask struct {
 	// declaration, empty for a task that declares none. A pass recorded
 	// before the declaration is bound to it.
 	Undeclared string
+	// SupersededBy holds the deduplicated sorted declaring links when every
+	// defined statement this leaf names or covers is superseded or retired.
+	SupersededBy []ContractLink
 }
 
 // AttestedCommit is what a report shows of an attestation: the commit and
@@ -87,6 +101,8 @@ type TaskEvidence struct {
 	// delivery, for the same proof and with supported provenance: only
 	// adoption can seal it, and only a run that names its task replaces it.
 	AwaitsAdoption bool
+	// SupersededBy is set when State is StateSuperseded.
+	SupersededBy []ContractLink
 }
 
 // Derive is a pure assessment of explicit inputs. Missing observations never
@@ -98,6 +114,12 @@ func Derive(document Document, current ChainFingerprints, currentIdentity string
 	}
 	for _, task := range tasks {
 		entry := TaskEvidence{TaskID: task.ID, CurrentIdentity: currentIdentity, Delivery: task.Delivery}
+		if len(task.SupersededBy) > 0 {
+			entry.State = StateSuperseded
+			entry.SupersededBy = append([]ContractLink(nil), task.SupersededBy...)
+			derived = append(derived, entry)
+			continue
+		}
 		record, recorded := document.Tasks[task.ID]
 		if !recorded {
 			entry.State = StateUnrecorded

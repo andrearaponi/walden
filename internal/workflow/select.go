@@ -16,6 +16,9 @@ type ProofSelection struct {
 	// Left holds the tasks whose recorded pass awaits adoption: only a run
 	// that names such a task replaces its pass.
 	Left []string
+	// Superseded holds the tasks whose referenced statements are all superseded
+	// or retired by newer approved, fresh specifications.
+	Superseded []string
 }
 
 // SelectProofs decides which proofs a run executes. It is the one place that
@@ -38,6 +41,10 @@ func SelectProofs(entries []evidence.TaskEvidence, all bool, task string, attest
 	var selection ProofSelection
 	for _, entry := range entries {
 		switch {
+		case entry.State == evidence.StateSuperseded:
+			if task == "" {
+				selection.Superseded = append(selection.Superseded, entry.TaskID)
+			}
 		case entry.State == evidence.StatePending:
 		case task != "":
 			if entry.TaskID == task {

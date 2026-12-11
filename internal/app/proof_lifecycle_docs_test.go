@@ -119,9 +119,16 @@ func TestProofLifecycleDocumentation(t *testing.T) {
 			t.Fatal("CHANGELOG.md has no heading for the previous release, 0.14.5")
 		}
 		entries := changelog[:end]
-		entry := regexp.MustCompile(`(?m)^- \*\*Breaking \(gate criteria contract\): [^\n]*`).FindString(entries)
+		allEntries := regexp.MustCompile(`(?m)^- \*\*Breaking \(gate criteria contract\): [^\n]*`).FindAllString(entries, -1)
+		entry := ""
+		for _, candidate := range allEntries {
+			if strings.Contains(candidate, "delivered") {
+				entry = candidate
+				break
+			}
+		}
 		if entry == "" {
-			t.Fatal("CHANGELOG.md holds no entry labeled as a breaking change of the gate criteria above the heading of 0.14.5")
+			t.Fatal("CHANGELOG.md holds no entry labeled as a breaking change of the gate criteria for delivered tasks above the heading of 0.14.5")
 		}
 		require(t, "the changelog entry", entry, "`walden release check`", "delivered")
 		require(t, "CHANGELOG.md", entries, "`- Proof: delivery`", "`walden adopt --apply`", "`v1alpha3`")

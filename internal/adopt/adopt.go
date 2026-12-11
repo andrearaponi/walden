@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/andrearaponi/walden/internal/consolidate"
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/shell"
 	"github.com/andrearaponi/walden/internal/spec"
@@ -104,9 +105,9 @@ func planWith(ctx context.Context, root, featureName string, search *evidence.Tr
 		return PlanReport{}, err
 	}
 
-	// One identity for the whole run, like the gate: evidence counting is
-	// judged against a single tree.
+	// One identity and one requirements snapshot for the whole run.
 	identity, identityOK := evidence.Identity(ctx, gitRunner, root)
+	snapshot, _ := consolidate.LoadSnapshot(root)
 
 	report := PlanReport{
 		Scope:    evidence.NewScope(featureName != "", names...),
@@ -115,7 +116,7 @@ func planWith(ctx context.Context, root, featureName string, search *evidence.Tr
 	// One search over the history serves every feature of the run: it is
 	// asked only for a recorded pass that can otherwise be sealed.
 	for _, name := range names {
-		plan := classify(ctx, root, name, identity, identityOK, search)
+		plan := classify(ctx, root, name, identity, identityOK, search, snapshot)
 		if plan.Workload.Available {
 			report.Workload.AssessedTasks += plan.Workload.Tasks
 			report.Workload.AssessedSteps += plan.Workload.Steps
@@ -164,7 +165,7 @@ func adoptionTargets(root, featureName string) ([]string, error) {
 // sealable; a present fingerprint that contradicts reality is blocked, and
 // so is a link without a fingerprint whose own record says the downstream
 // followed another approval of its upstream.
-func classify(ctx context.Context, root, name string, identity string, identityOK bool, search *evidence.TreeSearch) FeaturePlan {
+func classify(ctx context.Context, root, name string, identity string, identityOK bool, search *evidence.TreeSearch, snapshot consolidate.Snapshot) FeaturePlan {
 	plan := FeaturePlan{Name: name, Class: ClassComplete}
 
 	feature, err := spec.LoadFeature(root, name)
@@ -174,7 +175,7 @@ func classify(ctx context.Context, root, name string, identity string, identityO
 		return plan
 	}
 
-	assessed, err := assessEvidence(ctx, root, feature, identity, identityOK)
+	assessed, err := assessEvidence(ctx, root, feature, identity, identityOK, snapshot)
 	if err != nil {
 		plan.Class, plan.BlockReason = ClassBlocked, err.Error()
 		return plan
@@ -236,7 +237,7 @@ func classify(ctx context.Context, root, name string, identity string, identityO
 	// apply seals that pass or leaves it as recorded.
 	for _, entry := range plan.Evidence {
 		switch {
-		case entry.State == evidence.StateVerified, entry.State == evidence.StatePending, entry.State == evidence.StateDelivered:
+		case entry.State == evidence.StateVerified, entry.State == evidence.StatePending, entry.State == evidence.StateDelivered, entry.State == evidence.StateSuperseded:
 		case entry.AwaitsAdoption:
 		default:
 			plan.ReproveCount++
@@ -285,7 +286,7 @@ type featureEvidence struct {
 
 // assessEvidence never executes a profile probe or proof. Invalid approved
 // plans and unreadable ledgers are assessment blockers, not zero-work success.
-func assessEvidence(ctx context.Context, root string, feature spec.Feature, identity string, identityOK bool) (featureEvidence, error) {
+func assessEvidence(ctx context.Context, root string, feature spec.Feature, identity string, identityOK bool, snapshot consolidate.Snapshot) (featureEvidence, error) {
 	if !feature.Tasks.Exists || feature.Tasks.Status != "approved" {
 		return featureEvidence{}, nil
 	}
@@ -298,6 +299,13 @@ func assessEvidence(ctx context.Context, root string, feature spec.Feature, iden
 		return featureEvidence{}, err
 	}
 	current, leafs := evidence.FeatureInputs(feature, tree)
+	if byTask := consolidate.SupersededTaskLinks(snapshot, feature, tree.LeafTasks()); len(byTask) > 0 {
+		for i := range leafs {
+			for _, link := range byTask[leafs[i].ID] {
+				leafs[i].SupersededBy = append(leafs[i].SupersededBy, evidence.ContractLink{Kind: link.Kind, By: link.Source})
+			}
+		}
+	}
 	evidence.ResolvePlans(ctx, gitRunner, root, feature, ledger, &current, "")
 	stepCounts := make(map[string]int, len(leafs))
 	for _, leaf := range leafs {

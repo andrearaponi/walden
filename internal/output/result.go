@@ -45,6 +45,9 @@ type Result struct {
 	// LeftForAdoption lists the tasks whose recorded pass awaits adoption: a
 	// verify run that names no task leaves their proofs alone.
 	LeftForAdoption []string `json:"left_for_adoption,omitempty"`
+	// Superseded lists the tasks skipped because newer approved specifications
+	// supersede or retire all of their referenced statements.
+	Superseded []SupersededTaskView `json:"superseded,omitempty"`
 	// CurrentTree is what the current code identity is made of: the commit
 	// and the paths that differ from it. Only `evidence status` sets it.
 	CurrentTree *evidence.CurrentTree `json:"current_tree,omitempty"`
@@ -70,6 +73,13 @@ type KeptDelivery struct {
 	TaskID string `json:"task_id"`
 	Commit string `json:"commit"`
 	Sealed bool   `json:"sealed"`
+}
+
+// SupersededTaskView is a task skipped by verify because newer approved
+// specifications supersede or retire all of its referenced statements.
+type SupersededTaskView struct {
+	TaskID string                  `json:"task_id"`
+	Links  []evidence.ContractLink `json:"links,omitempty"`
 }
 
 // FeatureValidation is one feature's verdict in a portfolio validation run.
@@ -156,8 +166,9 @@ type VerificationFeature struct {
 	Skipped  int              `json:"skipped"`
 	// NotRun lists the selected tasks whose proof the run did not start.
 	NotRun          []string       `json:"not_run,omitempty"`
-	Kept            []KeptDelivery `json:"kept,omitempty"`
-	LeftForAdoption []string       `json:"left_for_adoption,omitempty"`
+	Kept            []KeptDelivery       `json:"kept,omitempty"`
+	LeftForAdoption []string             `json:"left_for_adoption,omitempty"`
+	Superseded      []SupersededTaskView `json:"superseded,omitempty"`
 	// EvidencePersisted is absent when nothing was to be saved.
 	EvidencePersisted *bool `json:"evidence_persisted,omitempty"`
 	// ElapsedMS is present when a proof of the feature ran.
@@ -277,6 +288,8 @@ type EvidenceStatus struct {
 	// whether adoption sealed the attestation. It is present when the state
 	// is delivered.
 	Attestation *evidence.AttestedCommit `json:"attestation,omitempty"`
+	// SupersededBy holds the declaring links when the task state is superseded.
+	SupersededBy []evidence.ContractLink `json:"superseded_by,omitempty"`
 	// AwaitsAdoption marks a pass recorded before the plan declared the
 	// delivery: walden adopt can seal it.
 	AwaitsAdoption bool `json:"awaits_adoption,omitempty"`
@@ -492,6 +505,9 @@ func PrintText(w io.Writer, result Result) {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
+	if len(result.Superseded) > 0 {
+		_, _ = fmt.Fprintf(w, "Superseded: %s\n", formatSupersededTasks(result.Superseded))
+	}
 
 	if result.Update != nil {
 		_, _ = fmt.Fprintf(w, "Update: current=%s target=%s available=%t applied=%t\n",
@@ -675,7 +691,30 @@ func printVerification(w io.Writer, status *VerificationStatus) {
 		if len(feature.LeftForAdoption) > 0 {
 			_, _ = fmt.Fprintf(w, "  left for adoption: %s — walden adopt %s\n", strings.Join(feature.LeftForAdoption, ", "), feature.Feature)
 		}
+		if len(feature.Superseded) > 0 {
+			_, _ = fmt.Fprintf(w, "  superseded: %s\n", formatSupersededTasks(feature.Superseded))
+		}
 	}
+}
+
+func formatSupersededTasks(tasks []SupersededTaskView) string {
+	items := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		if len(task.Links) == 0 {
+			items = append(items, task.TaskID)
+			continue
+		}
+		items = append(items, fmt.Sprintf("%s (%s)", task.TaskID, formatContractLinks(task.Links)))
+	}
+	return strings.Join(items, ", ")
+}
+
+func formatContractLinks(links []evidence.ContractLink) string {
+	parts := make([]string, 0, len(links))
+	for _, link := range links {
+		parts = append(parts, fmt.Sprintf("%s by %s", linkPastTense(link.Kind), link.By))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // PrintWarnings renders the warnings section of a text result, or nothing when

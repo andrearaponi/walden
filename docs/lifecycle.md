@@ -104,6 +104,7 @@ What the ledger deliberately does **not** hold is any state label. When you ask 
 | --- | --- |
 | `verified` | Required binding, available code identity and supported producer-policy facts match the current assessment. |
 | `delivered` | The task's proof is declared as a delivery proof and passed on the tree of a commit, which the report names. It is not proven again. |
+| `superseded` | Every defined statement the leaf names or covers (at least one) has an effective incoming `supersedes` or `retires` link from newer approved, fresh specifications. Purely derived at read time without modifying older specs or ledgers; skipped by `verify` and `adopt`, accepted by `release check`. |
 | `stale-spec` | A known contract or approval-chain mismatch exists. |
 | `stale-code` | Available recorded/current code identities differ. |
 | `failed` | A recorded assertion failure or known verification-policy violation blocks acceptance. |

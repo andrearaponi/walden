@@ -57,7 +57,7 @@ func TestVerifyPortfolioHelp(t *testing.T) {
 		}
 	}
 	want := strings.Replace(verifyHelpV0163, syntaxBefore, syntaxAfter, 1)
-	want = strings.Replace(want, firstDetail, portfolioHelpRun+portfolioHelpLimits+reuseHelpRule+reuseHelpExecute+firstDetail, 1)
+	want = strings.Replace(want, firstDetail, portfolioHelpRun+portfolioHelpLimits+reuseHelpRule+reuseHelpExecute+supersededHelpLine+firstDetail, 1)
 
 	for _, flag := range []string{"--help", "-h"} {
 		var stdout, stderr bytes.Buffer

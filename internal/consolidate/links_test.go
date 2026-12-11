@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/andrearaponi/walden/internal/spec"
 )
 
 func TestParseStatementLinks(t *testing.T) {
@@ -133,5 +135,55 @@ func TestEffectiveStatementLinks(t *testing.T) {
 	}
 	if !reflect.DeepEqual(incoming, wantIncoming) {
 		t.Fatalf("IncomingStatementLinks(base) =\n%#v\nwant\n%#v", incoming, wantIncoming)
+	}
+}
+
+func TestSupersededTaskLinks(t *testing.T) {
+	reqBody := "# Requirements Document\n\n## Requirements\n\n### R1 Core\n\n" +
+		"1. `R1.AC1` Base one.\n   - Acceptance check: one.\n" +
+		"2. `R1.AC2` Base two.\n   - Acceptance check: two.\n" +
+		"3. `R1.AC3` Base three.\n   - Acceptance check: three.\n\n" +
+		"## Constraints And Dependencies\n\n- `C1` Base constraint.\n"
+	oldFeat := withStatements(approvedFeature("old", fp("old-1")), map[string]string{
+		"R1.AC1": "Base one.", "R1.AC2": "Base two.", "R1.AC3": "Base three.", "C1": "Base constraint.",
+	})
+	succ := withStatements(approvedFeature("succ", fp("succ-1")), map[string]string{"R1.AC1": "Succ."})
+	succ.DeclaredLinks = []StatementLink{
+		{Kind: LinkSupersedes, Source: "succ", TargetFeature: "old", TargetID: "R1.AC1"},
+		{Kind: LinkQualifies, Source: "succ", TargetFeature: "old", TargetID: "R1.AC3"},
+	}
+	retirer := withStatements(approvedFeature("retirer", fp("ret-1")), map[string]string{"R1.AC1": "Ret."})
+	retirer.DeclaredLinks = []StatementLink{
+		{Kind: LinkRetires, Source: "retirer", TargetFeature: "old", TargetID: "C1"},
+	}
+	// Draft declaring Supersede on R1.AC2 must be ignored.
+	draft := withStatements(FeatureSnapshot{Name: "draft-s", HasRequirements: true, Status: "draft", Fresh: false}, map[string]string{"R1.AC1": "Draft."})
+	draft.DeclaredLinks = []StatementLink{
+		{Kind: LinkSupersedes, Source: "draft-s", TargetFeature: "old", TargetID: "R1.AC2"},
+	}
+	snapshot := Snapshot{Features: sortedFeatures([]FeatureSnapshot{oldFeat, succ, retirer, draft})}
+	feature := spec.Feature{Name: "old", Requirements: spec.Document{Body: reqBody}}
+
+	tasks := []*spec.Task{
+		// 1.1: R1.AC1 (superseded by succ) + C1 (retired by retirer) -> superseded!
+		{ID: "1.1", Requirements: []string{"R1.AC1"}, Proof: spec.VerificationSpec{Steps: []spec.VerificationStep{{Covers: []string{"C1"}}}}},
+		// 1.2: R1.AC1 (superseded) + R1.AC2 (only draft supersede) -> NOT superseded (mixed)
+		{ID: "1.2", Requirements: []string{"R1.AC1", "R1.AC2"}},
+		// 1.3: R1.AC3 (qualified only) -> NOT superseded
+		{ID: "1.3", Requirements: []string{"R1.AC3"}},
+		// 1.4: no defined statements (empty / heading only R1) -> NOT superseded (fail-closed)
+		{ID: "1.4", Requirements: []string{"R1"}},
+	}
+
+	got := SupersededTaskLinks(snapshot, feature, tasks)
+	if len(got) != 1 {
+		t.Fatalf("SupersededTaskLinks keys = %+v, want only task 1.1", got)
+	}
+	want11 := []StatementLink{
+		{Kind: LinkRetires, Source: "retirer", TargetFeature: "old", TargetID: "C1"},
+		{Kind: LinkSupersedes, Source: "succ", TargetFeature: "old", TargetID: "R1.AC1"},
+	}
+	if !reflect.DeepEqual(got["1.1"], want11) {
+		t.Fatalf("got[1.1] =\n%#v\nwant\n%#v", got["1.1"], want11)
 	}
 }
