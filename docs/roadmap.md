@@ -2,7 +2,7 @@
 
 This is the public roadmap for Walden. It distinguishes committed open source work from exploratory and enterprise-only work.
 
-## Current Release: v0.19.0
+## Current Release: v0.20.0
 
 The open source core today includes:
 
@@ -21,7 +21,8 @@ The open source core today includes:
 - Criterion trace (`walden trace`): one read-only report that joins each acceptance criterion with the leaf tasks that name it, the proof steps that cover it and the evidence state of their leaf, and lists the holes by kind, a criterion without a proof apart from a proof that is not standing; as text, as a Markdown table for a pull request, or as JSON. It judges nothing: `walden release check` stays the gate
 - Aggregate release gate (`walden release check`): one deterministic releasability verdict per declared feature/portfolio scope — chain freshness, full-spec validation, decision-marker lint, evidence states, clean-worktree policy — judging only, executing nothing; pending work blocks by default, with recorded waivers (`--allow-pending --reason`), completion classes, and a certified commit in every verdict
 - Brownfield adoption lane (`walden adopt`): read-only classification and declared-step workload with explicit unavailable features, fingerprint backfill for recorded approvals, refused for a chain whose own record says it is stale, non-executing legacy binding/freshness/provenance assessment and explicitly scoped re-proving; apply retains failure/integrity diagnoses, final evidence assessments, persistence outcomes, task progress and measured durations
-- Contract consolidation (`walden consolidate`): pending contract changes counted since the last consolidation, advisory reminders at two and three, a read-only report with the bounded review scope, deterministic findings, statement comparisons with deduplicated linked statements (each non-pending linked feature listed once in text and in `linked_statements` JSON), and a CLI-checked current-contract view with its coherence review, sealed only after explicit approval
+- Contract consolidation (`walden consolidate`): pending contract changes counted since the last consolidation, advisory reminders at two and three, a read-only report with the bounded review scope, deterministic findings, statement comparisons with deduplicated linked statements (each non-pending linked feature listed once in text and in `linked_statements` JSON), declared statement links (`Qualify`, `Supersede`/`Replace`, `Retire` from approved, fresh `### Impact On Existing Contracts` tables in `Statement links:` and `statement_links` JSON), and a CLI-checked current-contract view with its coherence review, sealed only after explicit approval
+- Derived `superseded` evidence state: when every defined statement a leaf task names or covers (at least one) carries an effective incoming `supersedes` or `retires` link from newer approved, fresh specifications, that leaf derives `superseded` purely at read time (zero ledger schema change, older spec files untouched); `walden verify` and `walden adopt` skip it, `--task` refuses it, `walden release check` accepts it without blocking (binding declaring `requirements.md` files to `HEAD` under `--strict`), and `walden trace` excludes superseded and retired statements from holes
 - Retirement convention (`.walden/RETIRED.md`) and the `walden-history` companion skill for sourced chronicles over committed spec history
 - Documentation pack (quickstart, lifecycle, workflow, adoption, CI including pull request evidence and criterion trace recipes, parallel branches, and full CLI/JSON/format references)
 - Example project with shell-safe verification, validated in CI as a compatibility fixture

@@ -64,7 +64,7 @@ jobs:
           go-version: "1.25"
 
       - name: Install walden
-        run: go install github.com/andrearaponi/walden/cmd/walden@v0.19.0 # pin the release you use
+        run: go install github.com/andrearaponi/walden/cmd/walden@v0.20.0 # pin the release you use
 
       - name: Verify touched features and build PR report
         id: evidence

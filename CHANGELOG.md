@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-11
+
 ### Added
 
 - **Declared statement links (`Qualify`, `Supersede`/`Replace`, `Retire`) understood by `walden consolidate` and `walden trace`.** Approved, fresh `requirements.md` files that declare `Qualify`, `Supersede` (or `Replace`), or `Retire` rows in their `### Impact On Existing Contracts` table now produce deterministic statement links (`qualifies`, `supersedes`, `retires`) without touching older specification files and without effective dates. Draft, in-review, and stale specifications have no effect; self-links and reciprocal `supersedes` conflicts are reported as advisory `statement-link` findings. `walden consolidate` surfaces scoped links under `Statement links:` (and additive `result.consolidation.statement_links` in JSON) and annotates matching lines in `Linked statements:`. `walden trace` attaches incoming links to statements (text, first cell of the five-column `--markdown` table, and additive `links` in JSON) and excludes statements with an incoming `supersedes` or `retires` link from trace holes while keeping `qualifies`-only holes unchanged. Features without incoming links stay byte-identical.
