@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andrearaponi/walden/internal/consolidate"
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/shell"
 	"github.com/andrearaponi/walden/internal/spec"
@@ -44,12 +45,22 @@ type VerifyResult struct {
 	// Left holds the tasks whose recorded pass awaits adoption: the run left
 	// their proofs alone.
 	Left []string
+	// Superseded holds the tasks skipped because all of their referenced
+	// statements are superseded or retired by newer approved specifications.
+	Superseded []SupersededTask
 	// NotRun holds the selected tasks whose proof a portfolio run did not
 	// start, because the run had become contaminated. A named run has none.
 	NotRun            []string
 	Pruned            []string
 	Warnings          []string
 	EvidencePersisted *bool
+}
+
+// SupersededTask is a task skipped because newer approved specifications
+// supersede or retire all of its referenced statements.
+type SupersededTask struct {
+	TaskID string
+	Links  []evidence.ContractLink
 }
 
 // KeptTask is a delivered task a run kept as it was.
@@ -192,7 +203,13 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 	if err != nil {
 		return VerifyResult{}, err
 	}
+	snapshot, _ := consolidate.LoadSnapshot(root)
+	current, leafs := evidence.FeatureInputs(feature, tree)
+	applySupersededLinks(snapshot, feature, tree, leafs)
 	if selection.task != "" {
+		if err := refuseSuperseded(leafs, selection.task); err != nil {
+			return VerifyResult{}, err
+		}
 		if err := checkTaskSelection(tree, feature.Name, selection.task); err != nil {
 			return VerifyResult{}, err
 		}
@@ -202,7 +219,6 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 		return VerifyResult{}, err
 	}
 	ledger.Feature = feature.Name
-	current, leafs := evidence.FeatureInputs(feature, tree)
 	if selection.task != "" {
 		// A delivered task is not proven again. The refusal comes before the
 		// first effect of the run: no probe, no capture, no proof, no write.
@@ -210,7 +226,7 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 			return VerifyResult{}, err
 		}
 	}
-	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: options}
+	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: options, snapshot: snapshot}
 	return run.prove(provable{feature: feature, tree: tree, ledger: ledger, current: current, leafs: leafs}, selection)
 }
 
@@ -261,6 +277,9 @@ type verifyRun struct {
 	// lend holds the executions that a portfolio run lends to the identical
 	// steps of later tasks. A named run has none and executes every step.
 	lend *executions
+	// snapshot holds the read-only portfolio requirements loaded once per run
+	// to resolve declared statement links without extra git invocations.
+	snapshot consolidate.Snapshot
 }
 
 // lender is what the run hands the proof of one task: the executions it
@@ -333,9 +352,16 @@ func (r *verifyRun) prove(p provable, selection verifySelection) (VerifyResult, 
 	for _, id := range choice.Kept {
 		kept[id] = true
 	}
+	superseded := map[string]bool{}
+	for _, id := range choice.Superseded {
+		superseded[id] = true
+	}
 	for _, entry := range entries {
 		if kept[entry.TaskID] && entry.Attestation != nil {
 			result.Kept = append(result.Kept, KeptTask{TaskID: entry.TaskID, Commit: entry.Attestation.Commit, Sealed: entry.Attestation.Sealed})
+		}
+		if superseded[entry.TaskID] {
+			result.Superseded = append(result.Superseded, SupersededTask{TaskID: entry.TaskID, Links: append([]evidence.ContractLink(nil), entry.SupersededBy...)})
 		}
 	}
 	if len(selected) > 0 && !initialOK {
@@ -530,9 +556,9 @@ func (r *verifyRun) prove(p provable, selection verifySelection) (VerifyResult, 
 	assessments := map[string]evidence.TaskEvidence{}
 	for _, entry := range evidence.Derive(ledger, current, finalIdentity, r.previousOK, leafs) {
 		assessments[entry.TaskID] = entry
-		// A delivered task is not among the completed tasks that are not
-		// verified: nothing is left to prove for it.
-		if selection.task != "" && entry.TaskID != selection.task && entry.State != evidence.StatePending && entry.State != evidence.StateVerified && entry.State != evidence.StateDelivered {
+		// A delivered or superseded task is not among the completed tasks that
+		// are not verified: nothing is left to prove for it.
+		if selection.task != "" && entry.TaskID != selection.task && entry.State != evidence.StatePending && entry.State != evidence.StateVerified && entry.State != evidence.StateDelivered && entry.State != evidence.StateSuperseded {
 			result.Open = append(result.Open, entry.TaskID)
 		}
 	}
@@ -589,6 +615,41 @@ func checkTaskSelection(tree spec.TaskTree, feature, id string) error {
 		return nil
 	}
 	return fmt.Errorf("task %q is not a leaf task of %s", id, feature)
+}
+
+// applySupersededLinks populates SupersededBy on every leaf whose referenced
+// defined statements all carry effective supersedes or retires links.
+func applySupersededLinks(snapshot consolidate.Snapshot, feature spec.Feature, tree spec.TaskTree, leafs []evidence.LeafTask) {
+	byTask := consolidate.SupersededTaskLinks(snapshot, feature, tree.LeafTasks())
+	if len(byTask) == 0 {
+		return
+	}
+	for i := range leafs {
+		links := byTask[leafs[i].ID]
+		if len(links) == 0 {
+			continue
+		}
+		converted := make([]evidence.ContractLink, 0, len(links))
+		for _, link := range links {
+			converted = append(converted, evidence.ContractLink{Kind: link.Kind, By: link.Source})
+		}
+		leafs[i].SupersededBy = converted
+	}
+}
+
+// refuseSuperseded rejects a run that names a superseded task before any probe,
+// proof, or write.
+func refuseSuperseded(leafs []evidence.LeafTask, id string) error {
+	for _, leaf := range leafs {
+		if leaf.ID == id && len(leaf.SupersededBy) > 0 {
+			parts := make([]string, 0, len(leaf.SupersededBy))
+			for _, link := range leaf.SupersededBy {
+				parts = append(parts, fmt.Sprintf("%s by %s", consolidate.LinkPastTense(link.Kind), link.By))
+			}
+			return fmt.Errorf("task %q is superseded (%s) and is not run again", id, strings.Join(parts, ", "))
+		}
+	}
+	return nil
 }
 
 // refuseDelivered rejects a run that names a delivered task. The state is
@@ -675,13 +736,18 @@ func ReadEvidence(ctx context.Context, root, featureName string) (EvidenceReadin
 	if identityOK {
 		identity = capture.Manifest.Digest()
 	}
+	snapshot, _ := consolidate.LoadSnapshot(root)
 	current, leafs := evidence.FeatureInputs(feature, tree)
+	applySupersededLinks(snapshot, feature, tree, leafs)
 	evidence.ResolvePlans(ctx, identityRunner, root, feature, ledger, &current, "")
 	entries := evidence.Derive(ledger, current, identity, identityOK, leafs)
 
 	listings := map[string]evidence.CommitListing{}
 	statements := spec.StatementFingerprints(feature.Requirements.Body)
 	for i := range entries {
+		if entries[i].State == evidence.StateSuperseded {
+			continue
+		}
 		entries[i].ProfileDrift = evidence.DiffProfile(entries[i].RecordedProfile, currentProfile)
 
 		record, recorded := ledger.Tasks[entries[i].TaskID]
@@ -712,8 +778,8 @@ func ReadEvidence(ctx context.Context, root, featureName string) (EvidenceReadin
 // commitToList reports the recorded commit whose tree an explanation needs:
 // only a stale record that kept its commit and its paths has one.
 func commitToList(record evidence.Record, entry evidence.TaskEvidence) (string, bool) {
-	// A delivered task is not explained, so git is asked nothing for it.
-	if entry.State == evidence.StateDelivered {
+	// A delivered or superseded task is not explained, so git is asked nothing for it.
+	if entry.State == evidence.StateDelivered || entry.State == evidence.StateSuperseded {
 		return "", false
 	}
 	if entry.CodeFreshness != "stale" || record.Tree == nil || record.Tree.Commit == "" || record.Tree.PathsOmitted > 0 {

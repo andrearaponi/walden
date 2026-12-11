@@ -16,6 +16,8 @@ func printEvidenceWithRunDetails(w io.Writer, entries []EvidenceStatus, indent s
 	for _, entry := range entries {
 		_, _ = fmt.Fprintf(w, "%s- %s: %s", indent, entry.TaskID, entry.State)
 		switch {
+		case entry.State == evidence.StateSuperseded && len(entry.SupersededBy) > 0:
+			_, _ = fmt.Fprintf(w, " (%s)", formatContractLinks(entry.SupersededBy))
 		case entry.Attestation != nil:
 			// A delivered task is named with the commit it was attested on.
 			_, _ = fmt.Fprintf(w, " at %s", entry.Attestation.Commit)
@@ -137,6 +139,7 @@ func EvidenceView(entry evidence.TaskEvidence) EvidenceStatus {
 		CodeFreshness: entry.CodeFreshness, Gaps: entry.Gaps,
 		Explanation: entry.Explanation, RecordedDurationMS: entry.RecordedDurationMS,
 		Delivery: entry.Delivery, Attestation: entry.Attestation, AwaitsAdoption: entry.AwaitsAdoption,
+		SupersededBy: append([]evidence.ContractLink(nil), entry.SupersededBy...),
 	}
 	if entry.Binding.State != "" {
 		binding := entry.Binding

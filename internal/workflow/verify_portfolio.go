@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/andrearaponi/walden/internal/consolidate"
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/shell"
 	"github.com/andrearaponi/walden/internal/spec"
@@ -121,7 +122,8 @@ func VerifyPortfolio(ctx context.Context, root string, all, check bool, runner s
 	started := now()
 	result := PortfolioResult{Checked: check}
 	observation := &VerifyOptions{Now: now}
-	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: observation, contain: true}
+	snapshot, _ := consolidate.LoadSnapshot(root)
+	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: observation, contain: true, snapshot: snapshot}
 	// The run executes a command once and lends the execution to the
 	// identical steps of later tasks. Without the directory of its note
 	// files it cannot tell a step that started Walden on its root, so it
@@ -223,6 +225,7 @@ func (r *verifyRun) feature(name string, all bool) (VerifyResult, string, error)
 	}
 	ledger.Feature = feature.Name
 	current, leafs := evidence.FeatureInputs(feature, tree)
+	applySupersededLinks(r.snapshot, feature, tree, leafs)
 	// A malformed probe declaration fails the command, as in a named run: it
 	// is no fault of the feature. The capture is kept for the whole run.
 	if _, err := runProfile(r.ctx, r.root); err != nil {

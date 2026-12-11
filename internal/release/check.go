@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/andrearaponi/walden/internal/consolidate"
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/shell"
 	"github.com/andrearaponi/walden/internal/spec"
@@ -142,16 +143,44 @@ func ReleaseCheck(ctx context.Context, root, featureName string, opts Options) (
 	}
 	code := captureCodeIdentity(ctx, root)
 	commit, commitErr, identity, identityOK := code.commit, code.commitErr, code.digest, code.ok
+	reqSnapshot, _ := consolidate.LoadSnapshot(root)
 	report := ReleaseReport{Scope: evidence.NewScope(featureName != "", features...), Strict: opts.Strict, AllowPending: opts.AllowPending, WaiverReason: opts.WaiverReason,
 		CertifiedCommit: commit, CommittedInputBinding: "not-requested"}
 	var inputs []inputSnapshot
 	for _, name := range features {
 		snapshot := captureFeature(root, name, opts.Strict)
 		inputs = append(inputs, snapshot.Inputs...)
-		report.Features = append(report.Features, certifyFeature(ctx, root, snapshot, opts, identity, identityOK, commit))
+		report.Features = append(report.Features, certifyFeature(ctx, root, snapshot, opts, identity, identityOK, commit, reqSnapshot))
 	}
 	report.WorktreeBlockers, report.WaldenDirty, report.GitSkipped = worktreeCriterion(ctx, root)
 	if opts.Strict {
+		// Under --strict, bind every declaring specification's requirements.md
+		// that caused a judged task to derive superseded against HEAD.
+		seenInput := map[string]bool{}
+		for _, in := range inputs {
+			seenInput[in.Path] = true
+		}
+		var declaring []string
+		seenDecl := map[string]bool{}
+		for _, fc := range report.Features {
+			for _, ev := range fc.Evidence {
+				for _, link := range ev.SupersededBy {
+					if !seenDecl[link.By] {
+						seenDecl[link.By] = true
+						declaring = append(declaring, link.By)
+					}
+				}
+			}
+		}
+		sort.Strings(declaring)
+		for _, by := range declaring {
+			rel := filepath.ToSlash(filepath.Join(".walden", "specs", by, "requirements.md"))
+			if !seenInput[rel] {
+				seenInput[rel] = true
+				inputs = append(inputs, captureInput(root, rel, true, true))
+			}
+		}
+
 		report.CommittedInputBinding = "matched"
 		if commitErr != nil {
 			report.WorktreeBlockers = append(report.WorktreeBlockers, fmt.Sprintf("HEAD commit unavailable: %v — create a commit before certifying (--strict)", commitErr))
@@ -222,10 +251,18 @@ func captureCodeIdentity(ctx context.Context, root string) codeIdentity {
 }
 
 // deriveLeafEvidence derives the evidence of each leaf of a plan from its
-// ledger and the captured identity. It is the one derivation of the gate:
-// what reads a state without judging it calls it too.
-func deriveLeafEvidence(ctx context.Context, root string, feature spec.Feature, tree spec.TaskTree, ledger evidence.Document, identity string, identityOK bool, commit string) []evidence.TaskEvidence {
+// ledger, the captured identity, and effective declared statement links. It is
+// the one derivation of the gate: what reads a state without judging it calls
+// it too.
+func deriveLeafEvidence(ctx context.Context, root string, feature spec.Feature, tree spec.TaskTree, ledger evidence.Document, identity string, identityOK bool, commit string, reqSnapshot consolidate.Snapshot) []evidence.TaskEvidence {
 	current, leafs := evidence.FeatureInputs(feature, tree)
+	if byTask := consolidate.SupersededTaskLinks(reqSnapshot, feature, tree.LeafTasks()); len(byTask) > 0 {
+		for i := range leafs {
+			for _, link := range byTask[leafs[i].ID] {
+				leafs[i].SupersededBy = append(leafs[i].SupersededBy, evidence.ContractLink{Kind: link.Kind, By: link.Source})
+			}
+		}
+	}
 	evidence.ResolvePlans(ctx, gitRunner, root, feature, ledger, &current, commit)
 	return evidence.Derive(ledger, current, identity, identityOK, leafs)
 }
@@ -259,7 +296,7 @@ func releaseTargets(root, featureName string) ([]string, error) {
 
 // certifyFeature evaluates every criterion; nothing short-circuits — a
 // certification is a complete work list, not a first failure.
-func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, opts Options, identity string, identityOK bool, commit string) FeatureCertification {
+func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, opts Options, identity string, identityOK bool, commit string, reqSnapshot consolidate.Snapshot) FeatureCertification {
 	feature, loadErr := snapshot.Feature, snapshot.LoadErr
 	name := feature.Name
 	certification := FeatureCertification{Feature: name}
@@ -324,7 +361,7 @@ func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, 
 			if snapshot.LedgerErr != nil {
 				evidenceCriterion.Blockers = append(evidenceCriterion.Blockers, fmt.Sprintf("%v — retain the ledger and inspect it with a compatible reader", snapshot.LedgerErr))
 			} else {
-				for _, derived := range deriveLeafEvidence(ctx, root, feature, tree, ledger, identity, identityOK, commit) {
+				for _, derived := range deriveLeafEvidence(ctx, root, feature, tree, ledger, identity, identityOK, commit, reqSnapshot) {
 					certification.Evidence = append(certification.Evidence, derived)
 					switch derived.State {
 					case evidence.StateVerified:
@@ -333,6 +370,10 @@ func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, 
 						// attested a delivery on a commit and is not expected
 						// to pass on later code. The report names it with that
 						// commit, never as verified.
+					case evidence.StateSuperseded:
+						// A superseded task satisfies the criterion: every
+						// defined statement it references has been superseded
+						// or retired by newer approved, fresh specifications.
 					case evidence.StatePending:
 						certification.Pending = append(certification.Pending, derived.TaskID)
 						// The flip: an unexecuted plan blocks certification

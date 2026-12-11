@@ -100,7 +100,7 @@ func releaseCheckResult(report release.ReleaseReport) output.Result {
 		status.Worktree.Inputs = append(status.Worktree.Inputs, output.ReleaseInput{Path: input.Path, State: input.State, Detail: input.Detail})
 	}
 	result := output.Result{ExitCode: 0}
-	pendingTotal, deliveredTotal := 0, 0
+	pendingTotal, deliveredTotal, supersededTotal := 0, 0, 0
 	for _, feature := range report.Features {
 		view := output.ReleaseFeature{
 			Feature:      feature.Feature,
@@ -109,8 +109,11 @@ func releaseCheckResult(report release.ReleaseReport) output.Result {
 		}
 		for _, entry := range feature.Evidence {
 			view.Evidence = append(view.Evidence, output.EvidenceView(entry))
-			if entry.State == evidence.StateDelivered {
+			switch entry.State {
+			case evidence.StateDelivered:
 				deliveredTotal++
+			case evidence.StateSuperseded:
+				supersededTotal++
 			}
 		}
 		pendingTotal += len(feature.Pending)
@@ -151,10 +154,13 @@ func releaseCheckResult(report release.ReleaseReport) output.Result {
 		} else if pendingTotal > 0 {
 			result.Summary += fmt.Sprintf(", %d task(s) still planned", pendingTotal)
 		}
-		// A verdict that counts deliveries says how many tasks it accepted
-		// without proving them again.
+		// A verdict that counts deliveries or superseded tasks says how many
+		// tasks it accepted without proving them again.
 		if deliveredTotal > 0 {
 			result.Summary += fmt.Sprintf(", %d delivered task(s) not proven again", deliveredTotal)
+		}
+		if supersededTotal > 0 {
+			result.Summary += fmt.Sprintf(", %d superseded task(s) not proven again", supersededTotal)
 		}
 		if report.CertifiedCommit != "" {
 			short := report.CertifiedCommit

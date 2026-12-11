@@ -27,6 +27,7 @@ const evidenceStatusHelp = `Usage:
   An explanation is exact or withheld: when a record lacks a fact, names a commit that is not in this repository, or keeps facts that do not rebuild its code identity, the report says so and names no path or statement. Re-proving the task writes a record with the facts available then.
   Text lists show the first 10 items and the number omitted; --json carries them whole.
   A delivered task is reported with the commit it was attested on, marked when adoption sealed the attestation, and with no explanation of later changes; a completed delivery task without an attestation says why its recorded pass is not one and what attests it.
+  A superseded task is reported with the declaring feature(s) that supersede or retire all of its referenced statements, and with no staleness explanation.
   Refused, running nothing, when an environment probe of the same repository started the command, which would run the probe again: remove the Walden command from the probe in .walden/environment.md.
 
 Flags:

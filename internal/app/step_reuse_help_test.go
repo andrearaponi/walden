@@ -37,8 +37,9 @@ Flags:
 
 // The two lines of the reuse of executions, as the design fixes them.
 const (
-	reuseHelpRule    = "  A run without a feature name executes a command once: a later step of another task with the same argv takes the result of that execution when it ended within the step's own timeout, and is judged by its own expected exit code and output.\n"
-	reuseHelpExecute = "  The record names the step that executed. A step that repeats one of its own task, a step of a delivery proof and a step whose execution started Walden on the root execute anyway, and a run with a feature name executes every step.\n"
+	reuseHelpRule      = "  A run without a feature name executes a command once: a later step of another task with the same argv takes the result of that execution when it ended within the step's own timeout, and is judged by its own expected exit code and output.\n"
+	reuseHelpExecute   = "  The record names the step that executed. A step that repeats one of its own task, a step of a delivery proof and a step whose execution started Walden on the root execute anyway, and a run with a feature name executes every step.\n"
+	supersededHelpLine = "  A superseded task (whose referenced defined statements are all superseded or retired by newer approved, fresh specifications) is skipped with or without --all, and --task refuses it.\n"
 )
 
 func TestStepReuseHelp(t *testing.T) {
@@ -46,11 +47,11 @@ func TestStepReuseHelp(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	// The help of v0.17.0 with the two lines after the line on the
-	// contaminated run. Every other line is the one of that release.
+	// contaminated run, followed by the superseded task line.
 	if strings.Count(verifyHelpV0170, portfolioHelpLimits) != 1 {
 		t.Fatalf("the recorded help does not hold exactly once the line %q", portfolioHelpLimits)
 	}
-	want := strings.Replace(verifyHelpV0170, portfolioHelpLimits, portfolioHelpLimits+reuseHelpRule+reuseHelpExecute, 1)
+	want := strings.Replace(verifyHelpV0170, portfolioHelpLimits, portfolioHelpLimits+reuseHelpRule+reuseHelpExecute+supersededHelpLine, 1)
 
 	for _, flag := range []string{"--help", "-h"} {
 		var stdout, stderr bytes.Buffer

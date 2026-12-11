@@ -20,6 +20,7 @@ const deliveryVerifyHelp = `Usage:
   A run without a feature name that becomes contaminated starts no further proof and leaves the rest as it was. It saves each ledger when its feature has finished, so an interrupted run keeps the features it finished.
   A run without a feature name executes a command once: a later step of another task with the same argv takes the result of that execution when it ended within the step's own timeout, and is judged by its own expected exit code and output.
   The record names the step that executed. A step that repeats one of its own task, a step of a delivery proof and a step whose execution started Walden on the root execute anyway, and a run with a feature name executes every step.
+  A superseded task (whose referenced defined statements are all superseded or retired by newer approved, fresh specifications) is skipped with or without --all, and --task refuses it.
   --task re-proves one completed leaf task for a repair and leaves every other record as it is.
   Refused, running nothing, with --all, when repeated or empty, or for an id that is not a completed leaf task.
   It proves nothing about the feature: release check still judges every task, so finish with walden verify <feature>.
@@ -62,6 +63,7 @@ const deliveryReleaseCheckHelp = `Usage:
 
   A delivered task satisfies the evidence criterion without being proven again: the verdict lists it with the commit it was attested on, and a releasable verdict states the number of delivered tasks in its summary.
   For each feature the verdict lists the statements that only delivery proofs cover.
+  A superseded task satisfies the evidence criterion without blocking or being counted as pending: a releasable verdict states the number of superseded tasks in its summary, and --strict binds every declaring specification's requirements.md to HEAD.
 
 Flags:
   --strict           Also require committed .walden/ state (final certification)

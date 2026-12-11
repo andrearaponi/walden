@@ -158,6 +158,9 @@ func verifyPortfolioOutput(report workflow.PortfolioResult) output.Result {
 		for _, kept := range verified.Kept {
 			view.Kept = append(view.Kept, output.KeptDelivery{TaskID: kept.TaskID, Commit: kept.Commit, Sealed: kept.Sealed})
 		}
+		for _, sup := range verified.Superseded {
+			view.Superseded = append(view.Superseded, output.SupersededTaskView{TaskID: sup.TaskID, Links: append([]evidence.ContractLink(nil), sup.Links...)})
+		}
 		skipped += len(verified.Skipped)
 		left += len(verified.Left)
 		// A warning names the feature that raised it.
@@ -273,6 +276,9 @@ func verifyOutputResult(verifyResult workflow.VerifyResult) output.Result {
 	for _, kept := range verifyResult.Kept {
 		result.Kept = append(result.Kept, output.KeptDelivery{TaskID: kept.TaskID, Commit: kept.Commit, Sealed: kept.Sealed})
 	}
+	for _, sup := range verifyResult.Superseded {
+		result.Superseded = append(result.Superseded, output.SupersededTaskView{TaskID: sup.TaskID, Links: append([]evidence.ContractLink(nil), sup.Links...)})
+	}
 	result.LeftForAdoption = append([]string(nil), verifyResult.Left...)
 	// The run names what it left as it was, apart from what it proved and
 	// what it skipped as verified. Without such tasks the summary is the one
@@ -283,6 +289,9 @@ func verifyOutputResult(verifyResult workflow.VerifyResult) output.Result {
 	}
 	if left := len(verifyResult.Left); left > 0 {
 		apart += fmt.Sprintf(", %d left for adoption", left)
+	}
+	if sup := len(verifyResult.Superseded); sup > 0 {
+		apart += fmt.Sprintf(", %d superseded", sup)
 	}
 	if len(verifyResult.Pruned) > 0 && !verifyResult.Checked {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("pruned %d orphaned evidence entr%s no longer in the plan: %s", len(verifyResult.Pruned), map[bool]string{true: "y", false: "ies"}[len(verifyResult.Pruned) == 1], strings.Join(verifyResult.Pruned, ", ")))

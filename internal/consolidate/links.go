@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/andrearaponi/walden/internal/spec"
 )
 
 // Declared statement link kinds and finding kind.
@@ -250,4 +252,81 @@ func LinkPastTense(kind string) string {
 	default:
 		return kind
 	}
+}
+
+// SupersededTaskLinks returns, for each leaf task whose referenced defined
+// statements (at least one, from Requirements and proof step Covers) ALL have
+// an effective incoming supersedes or retires link from another approved, fresh
+// specification, the deduplicated declaring links sorted by (Source, Kind).
+func SupersededTaskLinks(snapshot Snapshot, feature spec.Feature, tasks []*spec.Task) map[string][]StatementLink {
+	incoming := IncomingStatementLinks(snapshot, feature.Name)
+	if len(incoming) == 0 {
+		return nil
+	}
+	definedSet := map[string]bool{}
+	for _, id := range DefinedIdentifiers(feature.Requirements.Body).Active() {
+		definedSet[id] = true
+	}
+	if len(definedSet) == 0 {
+		return nil
+	}
+
+	result := map[string][]StatementLink{}
+	for _, task := range tasks {
+		referenced := map[string]bool{}
+		for _, id := range task.Requirements {
+			if definedSet[id] {
+				referenced[id] = true
+			}
+		}
+		for _, step := range task.Proof.Steps {
+			for _, id := range step.Covers {
+				if definedSet[id] {
+					referenced[id] = true
+				}
+			}
+		}
+		if len(referenced) == 0 {
+			continue
+		}
+		allSuperseded := true
+		type key struct{ source, kind string }
+		seen := map[key]bool{}
+		var links []StatementLink
+		for id := range referenced {
+			found := false
+			for _, link := range incoming[id] {
+				if link.Kind != LinkSupersedes && link.Kind != LinkRetires {
+					continue
+				}
+				found = true
+				k := key{source: link.Source, kind: link.Kind}
+				if !seen[k] {
+					seen[k] = true
+					links = append(links, link)
+				}
+			}
+			if !found {
+				allSuperseded = false
+				break
+			}
+		}
+		if !allSuperseded || len(links) == 0 {
+			continue
+		}
+		sort.Slice(links, func(i, j int) bool {
+			if links[i].Source != links[j].Source {
+				return links[i].Source < links[j].Source
+			}
+			if links[i].Kind != links[j].Kind {
+				return links[i].Kind < links[j].Kind
+			}
+			return links[i].TargetID < links[j].TargetID
+		})
+		result[task.ID] = links
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
 }

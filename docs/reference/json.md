@@ -40,7 +40,7 @@ Task evidence views use a shared ordered entry shape. It appears under `result.e
 | Entry field | Type | Meaning |
 | --- | --- | --- |
 | `task_id` | string | Leaf task identifier. |
-| `state` | string | `verified`, `delivered`, `stale-spec`, `stale-code`, `failed`, `unattested`, `unrecorded`, or `pending`. |
+| `state` | string | `verified`, `delivered`, `superseded`, `stale-spec`, `stale-code`, `failed`, `unattested`, `unrecorded`, or `pending`. |
 | `passed` | bool | Accepted outcome in this verify run, or stored record result in a read view. Omitted when no record exists. **Not a substitute for current state/assurance.** |
 | `failure` | string | Current verify failure detail, including assertion/policy distinctions. Proof output in it is limited to the last 4096 bytes of the step's combined output, preceded by the number of bytes omitted. |
 | `recorded_identity`, `current_identity` | string | Available code identities; absent observations are not proof of equality. |
@@ -56,6 +56,7 @@ Task evidence views use a shared ordered entry shape. It appears under `result.e
 | `recorded_duration_ms` | integer | `evidence status` only: how long the recorded execution took, the sum of its steps. Omitted when the record has no step or a step without a measurement: absence is never reported as zero. Not `elapsed_ms`, which times a current attempt. |
 | `delivery` | bool | `true` when the plan declares the task's proof as a delivery proof. Omitted for a regression proof. |
 | `attestation` | object | Present when `state` is `delivered`: `commit`, the commit whose tree the proof passed on, and `sealed`, `true` when adoption wrote the attestation and `false` when an execution did. |
+| `superseded_by` | array | Present when `state` is `superseded`: `{kind, by}` entries (`supersedes` or `retires`) naming the approved, fresh specifications whose declared links cover all statements referenced by this leaf, sorted by `(by, kind)`. Omitted otherwise. |
 | `awaits_adoption` | bool | `true` when the task holds a pass that awaits adoption: a pass of the approved proof with supported execution provenance, recorded before the plan declared the delivery. `walden verify` leaves it alone unless `--task` names its task, and `walden adopt` says whether it can be sealed. Omitted otherwise. |
 
 Binding states are `current`, `reconstructed-equivalent`, `changed`, `unknown`, or `contradictory`. A reconstructed-equivalent binding establishes the same complete proof contract, not historical purity.
@@ -82,7 +83,7 @@ A record that holds a readable attestation is judged through it, after `pending`
 
 Other fields for these tasks:
 
-- `verify --json` adds two fields to `result`: `kept`, `{task_id, commit, sealed}` for each delivered task the run did not prove again, and `left_for_adoption`, the ids of the tasks whose recorded pass awaits adoption. Each is omitted when empty. Neither kind of task has an entry in `result.evidence`, which lists the tasks the run proved. A run without a feature name gives the three lists for each feature, in `result.verification.features[]`.
+- `verify --json` adds two fields to `result`: `kept`, `{task_id, commit, sealed}` for each delivered task the run did not prove again, and `left_for_adoption`, the ids of the tasks whose recorded pass awaits adoption, plus `superseded`, `{task_id, links}` for each superseded task the run skipped. Each is omitted when empty. None of these tasks has an entry in `result.evidence`, which lists the tasks the run proved. A run without a feature name gives the lists for each feature, in `result.verification.features[]`.
 - `task status --json`, `task start --json` and `task complete --json`: `task.proof` is `delivery` for a task that declares it, and omitted for a task that holds a regression proof.
 - `release check --json` adds `delivery_only` to each feature, and `adopt --json` adds `sealable_passes`, `sealed_passes` and `unsealed_passes`: see [Certification](#certification-release-check---json) and [Adoption](#adoption-adopt---json).
 
@@ -186,6 +187,7 @@ Scope is reported at `result.scope` for verify, `result.adoption.scope` for adop
 | `…features[].skipped` | integer | Tasks skipped as verified. `0` for a feature the run did not select in. |
 | `…features[].not_run[]` | list of strings | Selected tasks whose proof was not started. A proof whose steps reused executions counts as started. Absent when every selected proof ran. |
 | `…features[].kept[]`, `…features[].left_for_adoption[]` | lists | As `result.kept` and `result.left_for_adoption` of a named run. |
+| `…features[].superseded[]` | list | As `result.superseded` of a named run (`{task_id, links}`, omitted when empty). |
 | `…features[].evidence_persisted` | boolean | `true` when the ledger was saved, `false` when it could not be. Absent when nothing was to be saved, as with `--check`. |
 | `…features[].elapsed_ms` | integer | Measured duration of the feature. Present when a proof of it ran. |
 | `verification.reused_steps` | integer | Steps that took the result of an execution made for an earlier task of the run. `0` when every step executed. |
@@ -246,6 +248,8 @@ Strict binding compares the exact consumed spec/evidence snapshot with one commi
 `result.waiver`, when applicable, contains `{reason, tasks}` with feature-qualified task IDs. It waives pending scope only, not legacy assurance, known failures, or strict input binding. The archived envelope preserves that decision.
 
 A `delivered` entry satisfies the `evidence` criterion: it adds no blocker and is reported with `state: delivered` and its `attestation`, never as `verified`. A releasable verdict states the number of delivered tasks in `summary`. A pending delivery task blocks and is waived as any pending task.
+
+A `superseded` entry also satisfies the `evidence` criterion without blocking or counting as pending: it is reported with `state: superseded` and `superseded_by`, never as `verified`, a releasable verdict states the number of superseded tasks in `summary`, and `--strict` binds every declaring specification's `requirements.md` to `HEAD`.
 
 The criterion names and producer/judge split remain stable. Hardened identity, purity and committed-input enforcement intentionally reject the former false positives; compatibility must never turn a missing guarantee into a pass.
 

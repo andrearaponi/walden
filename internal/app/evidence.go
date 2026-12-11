@@ -67,7 +67,7 @@ func runEvidenceStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	summaryParts := []string{}
-	for _, state := range []string{"verified", "delivered", "failed", "stale-spec", "stale-code", "unattested", "unrecorded", "pending"} {
+	for _, state := range []string{"verified", "delivered", "superseded", "failed", "stale-spec", "stale-code", "unattested", "unrecorded", "pending"} {
 		if counts[state] > 0 {
 			summaryParts = append(summaryParts, fmt.Sprintf("%d %s", counts[state], state))
 		}
