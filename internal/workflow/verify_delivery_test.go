@@ -192,7 +192,7 @@ func TestVerifyAttestsOnCommittedTree(t *testing.T) {
 
 	// The verify run of adoption proves only tasks that are not verified.
 	runner = testutil.NewFakeRunner()
-	adoption, err := VerifyWithOptions(context.Background(), root, deliveryFeature, false, false, runner, VerifyOptions{})
+	adoption, err := VerifyWithLinkIndex(context.Background(), root, deliveryFeature, runner, VerifyOptions{}, nil)
 	if err != nil {
 		t.Fatalf("the verify run of adoption: %v", err)
 	}

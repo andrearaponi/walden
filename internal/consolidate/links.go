@@ -128,13 +128,18 @@ func normalizeLinkOperation(op string) string {
 	}
 }
 
-// LinkIndex freezes the original candidates and anchors for one snapshot.
+// LinkIndex holds the candidates and original live anchors for a judgment.
+// Adoption may update saved requirements between judgments, never promote an
+// obligation restored by a refusal into an anchor within one judgment.
 type LinkIndex struct {
 	definitions map[string]Definitions
 	incoming    map[string][]StatementLink
 	candidates  map[Reference][]StatementLink
-	anchors     []string
+	anchors     map[string]bool
 	targets     map[string][]string
+	features    map[string]FeatureSnapshot
+	bySource    map[string][]StatementLink
+	dependents  map[string]map[string]bool
 }
 
 // LinkResolution separates effective annotations from refused transfers.
@@ -150,19 +155,26 @@ func NewLinkIndex(snapshot Snapshot) *LinkIndex {
 }
 
 func indexDeclarations(snapshot Snapshot) (*LinkIndex, []StatementLink, []Finding) {
+	observeSnapshotWork("index-build", "")
 	features := make(map[string]FeatureSnapshot, len(snapshot.Features))
 	idx := &LinkIndex{
 		definitions: map[string]Definitions{},
 		incoming:    map[string][]StatementLink{},
 		candidates:  map[Reference][]StatementLink{},
 		targets:     map[string][]string{},
+		anchors:     map[string]bool{},
+		features:    features,
+		bySource:    map[string][]StatementLink{},
+		dependents:  map[string]map[string]bool{},
 	}
 	for _, f := range snapshot.Features {
 		features[f.Name] = f
 		idx.definitions[f.Name] = f.Definitions
+		idx.addDependencies(f)
 	}
 	links, findings := declarations(snapshot, features)
 	for _, l := range links {
+		idx.bySource[l.Source] = append(idx.bySource[l.Source], l)
 		name := l.TargetFeature
 		idx.incoming[name] = append(idx.incoming[name], l)
 		defs := idx.definitions[name]
@@ -182,7 +194,7 @@ func indexDeclarations(snapshot Snapshot) (*LinkIndex, []StatementLink, []Findin
 		}
 		for _, id := range f.Definitions.Criteria {
 			if len(idx.candidates[Reference{Feature: f.Name, ID: id}]) == 0 {
-				idx.anchors = append(idx.anchors, f.Name)
+				idx.anchors[f.Name] = true
 				break
 			}
 		}
@@ -226,7 +238,7 @@ func (idx *LinkIndex) independentOwners(target string) map[string]bool {
 			queue = append(queue, name)
 		}
 	}
-	for _, name := range idx.anchors {
+	for name := range idx.anchors {
 		visit(name)
 	}
 	for i := 0; i < len(queue); i++ {

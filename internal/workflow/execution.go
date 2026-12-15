@@ -89,12 +89,18 @@ func LoadExecutionReadiness(root, featureName string) (ExecutionReadiness, error
 		return ExecutionReadiness{}, err
 	}
 
-	readiness, err := ResolveExecutionReadiness(feature)
+	snapshot, _ := consolidate.LoadSnapshot(root)
+	resolution := consolidate.NewLinkIndex(snapshot).For(feature.Name)
+	return executionReadinessWithEvidence(root, feature, resolution)
+}
+
+func executionReadinessWithEvidence(root string, feature spec.Feature, resolution consolidate.LinkResolution) (ExecutionReadiness, error) {
+	readiness, err := ReadinessWithLinks(feature, resolution)
 	if err != nil {
 		return ExecutionReadiness{}, err
 	}
 	if !readiness.GateBlocked {
-		readiness.EvidenceWarnings = evidenceWarnings(context.Background(), root, feature)
+		readiness.EvidenceWarnings = evidenceWarnings(context.Background(), root, feature, resolution)
 	}
 	return readiness, nil
 }
@@ -102,15 +108,14 @@ func LoadExecutionReadiness(root, featureName string) (ExecutionReadiness, error
 // evidenceWarnings derives the evidence states of completed tasks and
 // summarizes every non-verified one. Gate blockers already tell the chain
 // story, so this runs only on an unblocked chain.
-func evidenceWarnings(ctx context.Context, root string, feature spec.Feature) []string {
+func evidenceWarnings(ctx context.Context, root string, feature spec.Feature, resolution consolidate.LinkResolution) []string {
 	tree, err := spec.ParseTaskTree(feature.Tasks)
 	if err != nil {
 		return nil
 	}
 
 	current, leafs := evidence.FeatureInputs(feature, tree)
-	snapshot, _ := consolidate.LoadSnapshot(root)
-	applySupersededLinks(snapshot, feature, tree, leafs)
+	applySupersededLinks(resolution, tree, leafs)
 	anyCompleted := false
 	for _, task := range leafs {
 		if task.Completed {
@@ -343,6 +348,12 @@ var identityRunner shell.Runner = shell.NewExecRunner()
 
 // CompleteTask runs the declared proof for a leaf task and marks it complete only if the proof succeeds.
 func CompleteTask(ctx context.Context, root, featureName, taskID string, runner shell.Runner) (TaskCompletionResult, error) {
+	return completeTaskWithLinks(ctx, root, featureName, taskID, runner, nil)
+}
+
+// A batch shares only its link resolution. Every task still reloads documents,
+// executes its own proof and captures the resulting whole-code identity.
+func completeTaskWithLinks(ctx context.Context, root, featureName, taskID string, runner shell.Runner, resolution *consolidate.LinkResolution) (TaskCompletionResult, error) {
 	if runner == nil {
 		return TaskCompletionResult{}, fmt.Errorf("proof runner is required")
 	}
@@ -437,7 +448,12 @@ func CompleteTask(ctx context.Context, root, featureName, taskID string, runner 
 	}
 
 	feature.Tasks = updatedTasks
-	readiness, err := ResolveExecutionReadiness(feature)
+	var readiness ExecutionReadiness
+	if resolution == nil {
+		readiness, err = ResolveExecutionReadiness(feature)
+	} else {
+		readiness, err = ReadinessWithLinks(feature, *resolution)
+	}
 	if err != nil {
 		return TaskCompletionResult{}, err
 	}
@@ -463,9 +479,21 @@ func CompleteAllTasks(ctx context.Context, root, featureName string, runner shel
 	completedLeafTasks := []string{}
 	autoCompletedParentIDs := []string{}
 	var warnings []string
+	var resolution *consolidate.LinkResolution
 
 	for {
-		readiness, err := LoadExecutionReadiness(root, featureName)
+		// Reload the selected feature even at exhaustion: only link facts are
+		// invocation-local, never readiness, task definitions or proof state.
+		feature, err := spec.LoadFeature(root, featureName)
+		if err != nil {
+			return BatchCompletionResult{}, err
+		}
+		if resolution == nil {
+			snapshot, _ := consolidate.LoadSnapshot(root)
+			captured := consolidate.NewLinkIndex(snapshot).For(feature.Name)
+			resolution = &captured
+		}
+		readiness, err := executionReadinessWithEvidence(root, feature, *resolution)
 		if err != nil {
 			return BatchCompletionResult{}, err
 		}
@@ -492,7 +520,7 @@ func CompleteAllTasks(ctx context.Context, root, featureName string, runner shel
 			}, nil
 		}
 
-		result, err := CompleteTask(ctx, root, featureName, readiness.NextTask.ID, runner)
+		result, err := completeTaskWithLinks(ctx, root, featureName, readiness.NextTask.ID, runner, resolution)
 		if err != nil {
 			return BatchCompletionResult{
 				Feature:                readiness.Feature,
