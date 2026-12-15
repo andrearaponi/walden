@@ -6,11 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-15
+
 ### Fixed
 
-- Reuse one requirements snapshot and ownership index per `verify`, `adopt` (including nested `--apply` verification), task-status, and `task complete-all` invocation instead of rereading the portfolio or rebuilding its index per feature. Adoption updates affected link facts only after a requirements seal is saved successfully, preserving proof selection and strict release input binding without a cross-command cache.
+- Reuse one requirements snapshot and ownership index per `release check`, `verify`, `adopt` (including nested `--apply` verification), `task status`, and `task complete-all` invocation instead of rereading the portfolio or rebuilding its index per feature. Adoption updates affected link facts only after a requirements seal is saved successfully, preserving proof selection and strict release input binding without a cross-command cache.
 - **Breaking (gate criteria contract)** — `walden release check` could certify a closed cycle of replacements or retirements without a single proof. Transfers now require an independent owner reachable without returning to the target feature; ordinary proofs can become due again. Review the declarations in `walden consolidate` or satisfy the restored obligations.
 - **Breaking (gate criteria contract)** — A named `--strict` check can now block despite unchanged selected files: it binds indirect and rejected declarers' requirements and detects hidden committed declarations affecting ownership. Align the judged inputs with the commit and check again.
+
+### Added
+
+- [Portfolio benchmarks](docs/benchmarks.md) for 50 to 500 features, with separate checks for portfolio judgment and proof execution.
+- A [migration guide for linked statements](docs/reference/json.md#migrating-linked-statements) and a [clean-checkout release rehearsal](docs/ci.md#rehearse-a-named-release-check-on-a-clean-checkout).
 
 ## [0.20.0] - 2026-12-11
 

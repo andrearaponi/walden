@@ -1,3 +1,27 @@
+## Walden v0.21.0
+
+Walden now keeps proof obligations active when a chain of replacements or retirements has no independent owner. It also avoids repeated portfolio reads when deciding which proofs are due. The JSON envelope remains `v0beta1`. No ledger migration is required.
+
+### Breaking changes to release checks
+
+In v0.20.0, two features could replace all of each other's criteria and pass `walden release check --strict` without a single proof. A replacement or retirement now needs an independent owner: the declaring feature must reach a live acceptance criterion without returning to the target feature. Reciprocal links can still take effect when each side has independent support.
+
+If you see `no independent owner`, run `walden consolidate` to inspect the declarations. Correct the intended ownership through the review process or satisfy the original proof obligations. A warning alone does not prevent certification once the required proofs stand.
+
+A named `walden release check <feature> --strict` can now block even if the selected feature's own files are unchanged. It checks the requirements of indirect and rejected declarers that affect the decision against `HEAD`. Review the paths in the report and make sure the commit contains the inputs you intend to certify.
+
+### Portfolio performance
+
+`release check`, `verify`, `adopt`, `task status` and `task complete-all` reuse the link index within one command. When `adopt --apply` saves an approval fingerprint for a requirements document, it updates the affected links before selecting later proofs. No link cache survives the invocation.
+
+The [portfolio benchmarks](https://github.com/andrearaponi/walden/blob/v0.21.0/docs/benchmarks.md) cover 50 to 500 features, with and without links. They measure the cost of judging a portfolio separately from the cost of executing proofs.
+
+### Upgrade notes
+
+- The [JSON migration guide](https://github.com/andrearaponi/walden/blob/v0.21.0/docs/reference/json.md#migrating-linked-statements) explains how to read linked statements across the v0.19.0 format change. The v0.20.0 layout is unchanged.
+- The [CI guide](https://github.com/andrearaponi/walden/blob/v0.21.0/docs/ci.md#rehearse-a-named-release-check-on-a-clean-checkout) shows how to verify the exact checkout you intend to ship.
+- If you use the Walden skill, update it separately with `npx skills update walden` for the new ownership guidance.
+
 ## Walden v0.20.0
 
 Walden now understands declared statement links (`Qualify`, `Supersede`/`Replace`, `Retire`) written in approved, fresh `### Impact On Existing Contracts` tables — surfacing them in `walden consolidate` and `walden trace`, and deriving a read-only `superseded` evidence state across `walden verify`, `walden adopt`, `walden release check`, `walden evidence status`, `walden task status`, and `walden trace` without editing older specification files or bumping the evidence ledger schema.
