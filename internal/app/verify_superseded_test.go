@@ -21,6 +21,26 @@ func gitInApp(t *testing.T, dir string, args ...string) {
 	}
 }
 
+func writeApprovedPlan(t *testing.T, root, name, reqBody, planBody string) {
+	dir := filepath.Join(root, ".walden", "specs", name)
+	reqPath := filepath.Join(dir, "requirements.md")
+	desPath := filepath.Join(dir, "design.md")
+	tskPath := filepath.Join(dir, "tasks.md")
+	reqFP := spec.Fingerprint(reqPath, reqBody)
+	desBody := "# Feature Design\n\n## Architecture\nSimple.\n\n## Options Considered\nOne.\n\n## Simplicity And Elegance Review\nSimple.\n\n## Failure Modes And Tradeoffs\nNone.\n\n## Verification Plan\nTests.\n\n## Requirement Coverage\n\n| Requirement | Covered By |\n| --- | --- |\n| `R1` | Tests |\n| `NFR1` | Tests |\n| `C1` | Tests |\n"
+	desFP := spec.Fingerprint(desPath, desBody)
+	tskFP := spec.Fingerprint(tskPath, planBody)
+	now := "2026-12-01T00:00:00Z"
+	for _, doc := range []spec.Document{
+		{Path: reqPath, Fields: map[string]string{"status": "approved", "approved_at": now, "last_modified": now, "approved_fingerprint": reqFP}, Body: reqBody},
+		{Path: desPath, Fields: map[string]string{"status": "approved", "approved_at": now, "last_modified": now, "approved_fingerprint": desFP, "source_requirements_approved_at": now, "source_requirements_fingerprint": reqFP}, Body: desBody},
+		{Path: tskPath, Fields: map[string]string{"status": "approved", "approved_at": now, "last_modified": now, "approved_fingerprint": tskFP, "source_design_approved_at": now, "source_design_fingerprint": desFP}, Body: planBody},
+	} {
+		if err := spec.SaveDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 func setupAppSupersededRepo(t *testing.T, commitSuccessor bool) string {
 	t.Helper()
 	root := t.TempDir()
@@ -31,27 +51,7 @@ func setupAppSupersededRepo(t *testing.T, commitSuccessor bool) string {
 	if err := os.WriteFile(filepath.Join(root, "app.txt"), []byte("v1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeApproved := func(name, reqBody, planBody string) {
-		dir := filepath.Join(root, ".walden", "specs", name)
-		reqPath := filepath.Join(dir, "requirements.md")
-		desPath := filepath.Join(dir, "design.md")
-		tskPath := filepath.Join(dir, "tasks.md")
-		reqFP := spec.Fingerprint(reqPath, reqBody)
-		desBody := "# Feature Design\n\n## Architecture\nSimple.\n\n## Options Considered\nOne.\n\n## Simplicity And Elegance Review\nSimple.\n\n## Failure Modes And Tradeoffs\nNone.\n\n## Verification Plan\nTests.\n\n## Requirement Coverage\n\n| Requirement | Covered By |\n| --- | --- |\n| `R1` | Tests |\n| `NFR1` | Tests |\n| `C1` | Tests |\n"
-		desFP := spec.Fingerprint(desPath, desBody)
-		tskFP := spec.Fingerprint(tskPath, planBody)
-		now := "2026-12-01T00:00:00Z"
-		for _, doc := range []spec.Document{
-			{Path: reqPath, Fields: map[string]string{"status": "approved", "approved_at": now, "last_modified": now, "approved_fingerprint": reqFP}, Body: reqBody},
-			{Path: desPath, Fields: map[string]string{"status": "approved", "approved_at": now, "last_modified": now, "approved_fingerprint": desFP, "source_requirements_approved_at": now, "source_requirements_fingerprint": reqFP}, Body: desBody},
-			{Path: tskPath, Fields: map[string]string{"status": "approved", "approved_at": now, "last_modified": now, "approved_fingerprint": tskFP, "source_design_approved_at": now, "source_design_fingerprint": desFP}, Body: planBody},
-		} {
-			if err := spec.SaveDocument(doc); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-
+	writeApproved := func(name, req, plan string) { writeApprovedPlan(t, root, name, req, plan) }
 	oldReq := "# Requirements Document\n\n## Introduction\n\nOld.\n\n## Requirements\n\n### R1 Old\n\n" +
 		"1. `R1.AC1` WHEN called, the system SHALL obey old rule.\n   - Acceptance check: old rule.\n" +
 		"2. `R1.AC2` WHEN called, the system SHALL obey active rule.\n   - Acceptance check: active rule.\n" +

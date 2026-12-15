@@ -2,6 +2,8 @@ package consolidate
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -126,16 +128,172 @@ func normalizeLinkOperation(op string) string {
 	}
 }
 
-// EffectiveStatementLinks derives the effective, deduplicated, sorted statement
-// links declared by approved, fresh specifications, along with advisory
-// deterministic findings for self-links and reciprocal supersedes conflicts.
+// LinkIndex freezes the original candidates and anchors for one snapshot.
+type LinkIndex struct {
+	definitions map[string]Definitions
+	incoming    map[string][]StatementLink
+	candidates  map[Reference][]StatementLink
+	anchors     []string
+	targets     map[string][]string
+}
+
+// LinkResolution separates effective annotations from refused transfers.
+type LinkResolution struct {
+	Incoming, Rejected map[string][]StatementLink
+	definitions        Definitions
+}
+
+// NewLinkIndex builds the lookup tables for single-target judgments.
+func NewLinkIndex(snapshot Snapshot) *LinkIndex {
+	idx, _, _ := indexDeclarations(snapshot)
+	return idx
+}
+
+func indexDeclarations(snapshot Snapshot) (*LinkIndex, []StatementLink, []Finding) {
+	features := make(map[string]FeatureSnapshot, len(snapshot.Features))
+	idx := &LinkIndex{
+		definitions: map[string]Definitions{},
+		incoming:    map[string][]StatementLink{},
+		candidates:  map[Reference][]StatementLink{},
+		targets:     map[string][]string{},
+	}
+	for _, f := range snapshot.Features {
+		features[f.Name] = f
+		idx.definitions[f.Name] = f.Definitions
+	}
+	links, findings := declarations(snapshot, features)
+	for _, l := range links {
+		name := l.TargetFeature
+		idx.incoming[name] = append(idx.incoming[name], l)
+		defs := idx.definitions[name]
+		if l.Kind == LinkQualifies || slices.Contains(defs.Requirements, l.TargetID) {
+			continue
+		}
+		ref := Reference{Feature: name, ID: l.TargetID}
+		idx.candidates[ref] = append(idx.candidates[ref], l)
+		if slices.Contains(defs.Criteria, l.TargetID) {
+			idx.targets[l.Source] = append(idx.targets[l.Source], name)
+		}
+	}
+	// An obligation restored by a refusal must never become a new anchor.
+	for _, f := range snapshot.Features {
+		if !f.Approved() || f.LoadError != "" {
+			continue
+		}
+		for _, id := range f.Definitions.Criteria {
+			if len(idx.candidates[Reference{Feature: f.Name, ID: id}]) == 0 {
+				idx.anchors = append(idx.anchors, f.Name)
+				break
+			}
+		}
+	}
+	return idx, links, findings
+}
+
+// Consulted returns the statements whose incoming candidates decide a named
+// judgment. Follow even rejected alternatives, but never expand the target.
+func (idx *LinkIndex) Consulted(target string, ids []string) (map[Reference]bool, map[string]bool) {
+	seen := map[string]bool{target: true}
+	refs := map[Reference]bool{}
+	queue := []string{target}
+	for i := 0; i < len(queue); i++ {
+		name := queue[i]
+		if name != target {
+			ids = idx.definitions[name].Criteria
+		}
+		for _, id := range ids {
+			ref := Reference{Feature: name, ID: id}
+			refs[ref] = true
+			for _, l := range idx.candidates[ref] {
+				if !seen[l.Source] {
+					seen[l.Source] = true
+					queue = append(queue, l.Source)
+				}
+			}
+		}
+	}
+	return refs, seen
+}
+
+// independentOwners propagates authority from live ACs, never through the
+// target. Reversing a marked path gives a witness from source to anchor.
+func (idx *LinkIndex) independentOwners(target string) map[string]bool {
+	marked := map[string]bool{}
+	queue := []string{}
+	visit := func(name string) {
+		if name != target && !marked[name] {
+			marked[name] = true
+			queue = append(queue, name)
+		}
+	}
+	for _, name := range idx.anchors {
+		visit(name)
+	}
+	for i := 0; i < len(queue); i++ {
+		for _, name := range idx.targets[queue[i]] {
+			visit(name)
+		}
+	}
+	return marked
+}
+
+// resolve visits the sorted declarations once. Annotation-only targets
+// need no walk. A reporting caller can preserve order without re-sorting.
+func (idx *LinkIndex) resolve(target string, emit func(StatementLink, bool)) {
+	var marked map[string]bool
+	for _, l := range idx.incoming[target] {
+		candidate := l.Kind != LinkQualifies && len(idx.candidates[Reference{Feature: target, ID: l.TargetID}]) != 0
+		if candidate && marked == nil {
+			marked = idx.independentOwners(target)
+		}
+		emit(l, !candidate || marked[l.Source])
+	}
+}
+
+// For resolves only declarations targeting the selected feature.
+func (idx *LinkIndex) For(target string) LinkResolution {
+	r := LinkResolution{definitions: idx.definitions[target]}
+	idx.resolve(target, func(l StatementLink, effective bool) {
+		group := &r.Incoming
+		if !effective {
+			group = &r.Rejected
+		}
+		if *group == nil {
+			*group = map[string][]StatementLink{}
+		}
+		(*group)[l.TargetID] = append((*group)[l.TargetID], l)
+	})
+	return r
+}
+
+// EffectiveStatementLinks retains declaration diagnostics even for refused transfers.
 func EffectiveStatementLinks(snapshot Snapshot) ([]StatementLink, []Finding) {
+	idx, _, findings := indexDeclarations(snapshot)
+	var effective []StatementLink
+	for _, target := range slices.Sorted(maps.Keys(idx.incoming)) {
+		idx.resolve(target, func(l StatementLink, ok bool) {
+			if ok {
+				effective = append(effective, l)
+				return
+			}
+			subject := target + "#" + l.TargetID
+			findings = append(findings, Finding{
+				Kind: FindingStatementLink, Feature: l.Source, Subject: subject,
+				Message: fmt.Sprintf("%s declares %s on %s: no independent owner", l.Source, l.Kind, subject),
+			})
+		})
+	}
+	sortFindingsBySubject(findings)
+	return effective, findings
+}
+
+func declarations(snapshot Snapshot, features map[string]FeatureSnapshot) ([]StatementLink, []Finding) {
 	var links []StatementLink
 	var findings []Finding
 	seen := map[StatementLink]bool{}
 
 	for _, feature := range snapshot.Features {
-		if !feature.Approved() {
+		if !feature.Approved() || feature.LoadError != "" {
 			continue
 		}
 		for _, link := range feature.DeclaredLinks {
@@ -149,7 +307,7 @@ func EffectiveStatementLinks(snapshot Snapshot) ([]StatementLink, []Finding) {
 				})
 				continue
 			}
-			target, ok := snapshot.Feature(link.TargetFeature)
+			target, ok := features[link.TargetFeature]
 			if !ok || !target.HasRequirements || target.LoadError != "" || !target.Definitions.Contains(link.TargetID) {
 				continue
 			}
@@ -210,6 +368,10 @@ func EffectiveStatementLinks(snapshot Snapshot) ([]StatementLink, []Finding) {
 				canon.from, strings.Join(aTargets, ", "), canon.to, strings.Join(bTargets, ", ")),
 		})
 	}
+	return links, findings
+}
+
+func sortFindingsBySubject(findings []Finding) {
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].Feature != findings[j].Feature {
 			return findings[i].Feature < findings[j].Feature
@@ -220,24 +382,12 @@ func EffectiveStatementLinks(snapshot Snapshot) ([]StatementLink, []Finding) {
 		return findings[i].Message < findings[j].Message
 	})
 
-	return links, findings
 }
 
 // IncomingStatementLinks returns effective statement links targeting feature,
 // grouped by target statement ID and sorted by (Source, Kind).
 func IncomingStatementLinks(snapshot Snapshot, feature string) map[string][]StatementLink {
-	all, _ := EffectiveStatementLinks(snapshot)
-	incoming := map[string][]StatementLink{}
-	for _, link := range all {
-		if link.TargetFeature != feature {
-			continue
-		}
-		incoming[link.TargetID] = append(incoming[link.TargetID], link)
-	}
-	if len(incoming) == 0 {
-		return nil
-	}
-	return incoming
+	return NewLinkIndex(snapshot).For(feature).Incoming
 }
 
 // LinkPastTense renders a link kind in readable passive form.
@@ -259,16 +409,17 @@ func LinkPastTense(kind string) string {
 // an effective incoming supersedes or retires link from another approved, fresh
 // specification, the deduplicated declaring links sorted by (Source, Kind).
 func SupersededTaskLinks(snapshot Snapshot, feature spec.Feature, tasks []*spec.Task) map[string][]StatementLink {
-	incoming := IncomingStatementLinks(snapshot, feature.Name)
-	if len(incoming) == 0 {
-		return nil
-	}
+	credits, _ := NewLinkIndex(snapshot).For(feature.Name).TaskLinks(tasks)
+	return credits
+}
+
+// TaskLinks credits only whole leaves. The second result includes even
+// the ordinary references, for diagnostics and strict input selection.
+func (r LinkResolution) TaskLinks(tasks []*spec.Task) (map[string][]StatementLink, []string) {
+	all := map[string]bool{}
 	definedSet := map[string]bool{}
-	for _, id := range DefinedIdentifiers(feature.Requirements.Body).Active() {
+	for _, id := range r.definitions.Active() {
 		definedSet[id] = true
-	}
-	if len(definedSet) == 0 {
-		return nil
 	}
 
 	result := map[string][]StatementLink{}
@@ -293,9 +444,10 @@ func SupersededTaskLinks(snapshot Snapshot, feature spec.Feature, tasks []*spec.
 		type key struct{ source, kind string }
 		seen := map[key]bool{}
 		var links []StatementLink
-		for id := range referenced {
+		maps.Copy(all, referenced)
+		for _, id := range slices.Sorted(maps.Keys(referenced)) {
 			found := false
-			for _, link := range incoming[id] {
+			for _, link := range r.Incoming[id] {
 				if link.Kind != LinkSupersedes && link.Kind != LinkRetires {
 					continue
 				}
@@ -326,7 +478,7 @@ func SupersededTaskLinks(snapshot Snapshot, feature spec.Feature, tasks []*spec.
 		result[task.ID] = links
 	}
 	if len(result) == 0 {
-		return nil
+		result = nil
 	}
-	return result
+	return result, slices.Sorted(maps.Keys(all))
 }

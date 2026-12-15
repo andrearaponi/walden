@@ -102,12 +102,18 @@ func TestEffectiveStatementLinks(t *testing.T) {
 		{Kind: LinkSupersedes, Source: "cycle-b", TargetFeature: "cycle-a", TargetID: "R1.AC1"},
 		{Kind: LinkSupersedes, Source: "cycle-a", TargetFeature: "cycle-b", TargetID: "R1.AC1"},
 	}
+	_, raw, _ := indexDeclarations(snapshot)
+	if !reflect.DeepEqual(raw, wantLinks) {
+		t.Fatalf("declarations %v want %v", raw, wantLinks)
+	}
+	wantLinks = wantLinks[:3]
 	if !reflect.DeepEqual(links, wantLinks) {
 		t.Fatalf("EffectiveStatementLinks =\n%#v\nwant\n%#v", links, wantLinks)
 	}
 
 	// Findings must report the self-link and the reciprocal supersedes cycle.
 	var sawSelf, sawCycle bool
+	refused := 0
 	for _, f := range findings {
 		if f.Kind != FindingStatementLink {
 			t.Errorf("unexpected finding kind %q: %+v", f.Kind, f)
@@ -115,9 +121,15 @@ func TestEffectiveStatementLinks(t *testing.T) {
 		if f.Feature == "declarer" && f.Subject == "declarer#R1.AC1" && strings.Contains(f.Message, "itself") {
 			sawSelf = true
 		}
-		if strings.Contains(f.Message, "cycle-a") && strings.Contains(f.Message, "cycle-b") && strings.Contains(f.Message, "supersedes") {
+		if strings.Contains(f.Message, "no independent owner") {
+			refused++
+		}
+		if strings.Contains(f.Message, "reciprocal") && strings.Contains(f.Message, "cycle-a") && strings.Contains(f.Message, "cycle-b") && strings.Contains(f.Message, "supersedes") {
 			sawCycle = true
 		}
+	}
+	if refused != 2 {
+		t.Errorf("refused %d want 2", refused)
 	}
 	if !sawSelf {
 		t.Errorf("missing self-link finding in %+v", findings)

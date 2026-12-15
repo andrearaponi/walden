@@ -144,6 +144,17 @@ func evidenceWarnings(ctx context.Context, root string, feature spec.Feature) []
 
 // ResolveExecutionReadiness determines whether execution can start and which task is next.
 func ResolveExecutionReadiness(feature spec.Feature) (ExecutionReadiness, error) {
+	var resolution consolidate.LinkResolution
+	if root := rootFromFeature(feature); root != "" {
+		if snapshot, err := consolidate.LoadSnapshot(root); err == nil {
+			resolution = consolidate.NewLinkIndex(snapshot).For(feature.Name)
+		}
+	}
+	return ReadinessWithLinks(feature, resolution)
+}
+
+// ReadinessWithLinks reuses the judgment's captured ownership decisions.
+func ReadinessWithLinks(feature spec.Feature, resolution consolidate.LinkResolution) (ExecutionReadiness, error) {
 	state := ResolveFeatureState(feature)
 	readiness := ExecutionReadiness{
 		Feature:      feature.Name,
@@ -163,13 +174,7 @@ func ResolveExecutionReadiness(feature spec.Feature) (ExecutionReadiness, error)
 		return ExecutionReadiness{}, err
 	}
 
-	var supersededTasks map[string][]consolidate.StatementLink
-	if repoRoot := rootFromFeature(feature); repoRoot != "" {
-		if snapshot, snapErr := consolidate.LoadSnapshot(repoRoot); snapErr == nil {
-			supersededTasks = consolidate.SupersededTaskLinks(snapshot, feature, tree.LeafTasks())
-		}
-	}
-
+	supersededTasks, _ := resolution.TaskLinks(tree.LeafTasks())
 	for _, task := range tree.LeafTasks() {
 		if task.Completed || len(supersededTasks[task.ID]) > 0 {
 			continue

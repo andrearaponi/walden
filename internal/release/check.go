@@ -29,10 +29,12 @@ type CriterionResult struct {
 
 // FeatureCertification is one feature's full certification record.
 type FeatureCertification struct {
-	Feature  string
-	Criteria []CriterionResult
-	Pending  []string
-	Evidence []evidence.TaskEvidence
+	Feature    string
+	Warnings   []string
+	references []string
+	Criteria   []CriterionResult
+	Pending    []string
+	Evidence   []evidence.TaskEvidence
 	// DeliveryOnly lists the statements that only delivery proofs cover: once
 	// their tasks are delivered, nothing proves them again.
 	DeliveryOnly []string
@@ -143,45 +145,24 @@ func ReleaseCheck(ctx context.Context, root, featureName string, opts Options) (
 	}
 	code := captureCodeIdentity(ctx, root)
 	commit, commitErr, identity, identityOK := code.commit, code.commitErr, code.digest, code.ok
-	reqSnapshot, _ := consolidate.LoadSnapshot(root)
+	catalog := captureRequirements(root, opts.Strict)
 	report := ReleaseReport{Scope: evidence.NewScope(featureName != "", features...), Strict: opts.Strict, AllowPending: opts.AllowPending, WaiverReason: opts.WaiverReason,
 		CertifiedCommit: commit, CommittedInputBinding: "not-requested"}
 	var inputs []inputSnapshot
 	for _, name := range features {
-		snapshot := captureFeature(root, name, opts.Strict)
+		snapshot := catalog.captureFeature(root, name, opts.Strict)
 		inputs = append(inputs, snapshot.Inputs...)
-		report.Features = append(report.Features, certifyFeature(ctx, root, snapshot, opts, identity, identityOK, commit, reqSnapshot))
+		report.Features = append(report.Features, certifyFeature(ctx, root, snapshot, opts, identity, identityOK, commit, catalog.index.For(name)))
 	}
 	report.WorktreeBlockers, report.WaldenDirty, report.GitSkipped = worktreeCriterion(ctx, root)
 	if opts.Strict {
-		// Under --strict, bind every declaring specification's requirements.md
-		// that caused a judged task to derive superseded against HEAD.
-		seenInput := map[string]bool{}
-		for _, in := range inputs {
-			seenInput[in.Path] = true
-		}
-		var declaring []string
-		seenDecl := map[string]bool{}
-		for _, fc := range report.Features {
-			for _, ev := range fc.Evidence {
-				for _, link := range ev.SupersededBy {
-					if !seenDecl[link.By] {
-						seenDecl[link.By] = true
-						declaring = append(declaring, link.By)
-					}
-				}
-			}
-		}
-		sort.Strings(declaring)
-		for _, by := range declaring {
-			rel := filepath.ToSlash(filepath.Join(".walden", "specs", by, "requirements.md"))
-			if !seenInput[rel] {
-				seenInput[rel] = true
-				inputs = append(inputs, captureInput(root, rel, true, true))
-			}
-		}
-
 		report.CommittedInputBinding = "matched"
+		if catalog.err != nil {
+			report.Inputs = append(report.Inputs, InputBinding{Path: ".walden/specs", State: "unreadable", Detail: catalog.err.Error()})
+		} else if featureName != "" && commit != "" {
+			extra := catalog.ownershipInputs(ctx, root, commit, report.Features[0])
+			inputs = append(inputs, extra...)
+		}
 		if commitErr != nil {
 			report.WorktreeBlockers = append(report.WorktreeBlockers, fmt.Sprintf("HEAD commit unavailable: %v — create a commit before certifying (--strict)", commitErr))
 			report.CommittedInputBinding = "blocked"
@@ -254,9 +235,9 @@ func captureCodeIdentity(ctx context.Context, root string) codeIdentity {
 // ledger, the captured identity, and effective declared statement links. It is
 // the one derivation of the gate: what reads a state without judging it calls
 // it too.
-func deriveLeafEvidence(ctx context.Context, root string, feature spec.Feature, tree spec.TaskTree, ledger evidence.Document, identity string, identityOK bool, commit string, reqSnapshot consolidate.Snapshot) []evidence.TaskEvidence {
+func deriveLeafEvidence(ctx context.Context, root string, feature spec.Feature, tree spec.TaskTree, ledger evidence.Document, identity string, identityOK bool, commit string, byTask map[string][]consolidate.StatementLink) []evidence.TaskEvidence {
 	current, leafs := evidence.FeatureInputs(feature, tree)
-	if byTask := consolidate.SupersededTaskLinks(reqSnapshot, feature, tree.LeafTasks()); len(byTask) > 0 {
+	if len(byTask) > 0 {
 		for i := range leafs {
 			for _, link := range byTask[leafs[i].ID] {
 				leafs[i].SupersededBy = append(leafs[i].SupersededBy, evidence.ContractLink{Kind: link.Kind, By: link.Source})
@@ -294,9 +275,36 @@ func releaseTargets(root, featureName string) ([]string, error) {
 	return features, nil
 }
 
+func ownershipWarnings(name string, refs []string, r consolidate.LinkResolution) []string {
+	var warnings []string
+	for _, id := range refs {
+		if len(r.Rejected[id]) == 0 {
+			continue
+		}
+		supported := false
+		for _, l := range r.Incoming[id] {
+			if l.Kind != consolidate.LinkQualifies {
+				supported = true
+				break
+			}
+		}
+		if supported {
+			continue
+		}
+		var sources []string
+		for _, l := range r.Rejected[id] {
+			if len(sources) == 0 || sources[len(sources)-1] != l.Source {
+				sources = append(sources, l.Source)
+			}
+		}
+		warnings = append(warnings, fmt.Sprintf("%s#%s: no independent owner (%s); review declarations or satisfy ordinary proofs", name, id, strings.Join(sources, ", ")))
+	}
+	return warnings
+}
+
 // certifyFeature evaluates every criterion; nothing short-circuits — a
 // certification is a complete work list, not a first failure.
-func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, opts Options, identity string, identityOK bool, commit string, reqSnapshot consolidate.Snapshot) FeatureCertification {
+func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, opts Options, identity string, identityOK bool, commit string, resolution consolidate.LinkResolution) FeatureCertification {
 	feature, loadErr := snapshot.Feature, snapshot.LoadErr
 	name := feature.Name
 	certification := FeatureCertification{Feature: name}
@@ -305,7 +313,7 @@ func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, 
 	chain := CriterionResult{Name: "chain"}
 	if loadErr != nil {
 		chain.Blockers = append(chain.Blockers, loadErr.Error())
-	} else if readiness, err := workflow.ResolveExecutionReadiness(feature); err != nil {
+	} else if readiness, err := workflow.ReadinessWithLinks(feature, resolution); err != nil {
 		chain.Blockers = append(chain.Blockers, err.Error())
 	} else if readiness.GateBlocked {
 		chain.Blockers = append(chain.Blockers, readiness.Blockers...)
@@ -357,11 +365,14 @@ func certifyFeature(ctx context.Context, root string, snapshot featureSnapshot, 
 			// What a verdict that counts deliveries did not prove again is
 			// part of the verdict, whatever the state of the tasks.
 			certification.DeliveryOnly = spec.DeliveryOnlyStatements(tree)
+			credits, refs := resolution.TaskLinks(tree.LeafTasks())
+			certification.references = refs
+			certification.Warnings = ownershipWarnings(name, refs, resolution)
 			ledger := snapshot.Ledger
 			if snapshot.LedgerErr != nil {
 				evidenceCriterion.Blockers = append(evidenceCriterion.Blockers, fmt.Sprintf("%v — retain the ledger and inspect it with a compatible reader", snapshot.LedgerErr))
 			} else {
-				for _, derived := range deriveLeafEvidence(ctx, root, feature, tree, ledger, identity, identityOK, commit, reqSnapshot) {
+				for _, derived := range deriveLeafEvidence(ctx, root, feature, tree, ledger, identity, identityOK, commit, credits) {
 					certification.Evidence = append(certification.Evidence, derived)
 					switch derived.State {
 					case evidence.StateVerified:

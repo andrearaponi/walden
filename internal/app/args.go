@@ -326,7 +326,7 @@ var commandRegistry = []commandSpec{
 			"A run without a feature name that becomes contaminated starts no further proof and leaves the rest as it was. It saves each ledger when its feature has finished, so an interrupted run keeps the features it finished.",
 			"A run without a feature name executes a command once: a later step of another task with the same argv takes the result of that execution when it ended within the step's own timeout, and is judged by its own expected exit code and output.",
 			"The record names the step that executed. A step that repeats one of its own task, a step of a delivery proof and a step whose execution started Walden on the root execute anyway, and a run with a feature name executes every step.",
-			"A superseded task (whose referenced defined statements are all superseded or retired by newer approved, fresh specifications) is skipped with or without --all, and --task refuses it.",
+			"A superseded task is skipped with or without --all, and --task refuses it. Every referenced statement must transfer to an independent owner: an approved, fresh declarer that can reach a live criterion without returning to the target feature. Otherwise ordinary proof selection applies.",
 			"--task re-proves one completed leaf task for a repair and leaves every other record as it is.",
 			"Refused, running nothing, with --all, when repeated or empty, or for an id that is not a completed leaf task.",
 			"It proves nothing about the feature: release check still judges every task, so finish with walden verify <feature>.",
@@ -339,12 +339,12 @@ var commandRegistry = []commandSpec{
 			stopLimitsDetail,
 		},
 		BoolFlags: []flagSpec{
-			{Name: "--all", Description: "Re-prove every completed task, not just stale ones, except delivered tasks and passes that await adoption"},
+			{Name: "--all", Description: "Re-prove every completed task except delivered or superseded tasks and passes that await adoption"},
 			{Name: "--check", Description: "Report without persisting evidence"},
 			jsonFlag,
 		},
 		ValueFlags: []flagSpec{
-			{Name: "--task", Description: "Re-prove one completed task, whatever its state, unless it is delivered", Placeholder: "<id>"},
+			{Name: "--task", Description: "Re-prove one completed task unless delivered or superseded", Placeholder: "<id>"},
 		},
 	},
 	{
@@ -397,7 +397,7 @@ var commandRegistry = []commandSpec{
 		Details: []string{
 			"A row is one statement, a criterion or a non-functional requirement or constraint the plan names, with one proof step whose covers lists it and the evidence state of the leaf task that step belongs to.",
 			"A hole is a criterion that no leaf task names (unnamed), a criterion that no proof step covers (uncovered), or a covered statement whose leaf task is neither verified nor delivered (not-standing).",
-			"Incoming supersedes or retires links declared in approved, fresh specifications exclude a statement from holes; qualifies links annotate the statement and keep its holes unchanged.",
+			"Only effective supersedes or retires links exclude a statement from holes: the declarer needs an independent owner reachable without returning to the target feature. A qualifies link only annotates.",
 			"The summary counts the holes of each kind, and they are listed in that order: the criteria that lack a proof come first.",
 			"Text by default; --markdown prints a table and the holes, to paste into a pull request; --json carries every field.",
 			"Text and --markdown show a command of more than 120 characters cut to 120, the last one being …; --json carries it whole, with the design references of each leaf task as the plan writes them.",
@@ -420,7 +420,7 @@ var commandRegistry = []commandSpec{
 				Details: []string{
 					"A delivered task satisfies the evidence criterion without being proven again: the verdict lists it with the commit it was attested on, and a releasable verdict states the number of delivered tasks in its summary.",
 					"For each feature the verdict lists the statements that only delivery proofs cover.",
-					"A superseded task satisfies the evidence criterion without blocking or being counted as pending: a releasable verdict states the number of superseded tasks in its summary, and --strict binds every declaring specification's requirements.md to HEAD.",
+					"A superseded task satisfies the evidence criterion without blocking or being counted as pending: a releasable verdict states the number of superseded tasks in its summary, and --strict binds requirements.md for indirect and rejected declarers too. Without an independent owner reachable without returning to the target feature, ordinary evidence rules apply.",
 				},
 				BoolFlags: []flagSpec{
 					{Name: "--strict", Description: "Also require committed .walden/ state (final certification)"},
@@ -495,6 +495,7 @@ var commandRegistry = []commandSpec{
 				Details: []string{
 					"Read-only: writes nothing and runs no proofs.",
 					"Shows tracking, pending changes, backlog, threshold, view state, the review scope with link reasons and widely cited files, deterministic findings (missing-file, dangling-reference, reserved-reuse, view-mismatch, coherence-review, statement-link), the comparisons, the deduplicated linked statements (each non-pending linked feature listed once), Statement links declared in approved, fresh ### Impact On Existing Contracts tables (Qualify, Supersede/Replace, Retire), and each feature's identifiers.",
+					"The list shows effective links. A transfer needs an independent owner reachable without returning to the target feature; refusals are advisory statement-link findings.",
 					"The next action names the step to take.",
 				},
 				BoolFlags: []flagSpec{jsonFlag},
