@@ -6,6 +6,7 @@ import (
 
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/shell"
+	"github.com/andrearaponi/walden/internal/spec"
 	"github.com/andrearaponi/walden/internal/workflow"
 )
 
@@ -122,7 +123,9 @@ func ApplyWithOptions(ctx context.Context, root, featureName string, runner shel
 			// Nothing to adopt.
 		default:
 			if featurePlan.Class == ClassBackfill {
-				sealed, sealErr := sealFeature(root, featurePlan.Name)
+				sealed, sealErr := sealFeatureWithRequirements(root, featurePlan.Name, func(document spec.Document) {
+					plan.links.UpdateRequirements(featurePlan.Name, document)
+				})
 				adoption.SealedDocs = sealed
 				report.Totals.SealedDocs += len(sealed)
 				if sealErr != nil {
@@ -158,7 +161,7 @@ func ApplyWithOptions(ctx context.Context, root, featureName string, runner shel
 					options.TaskFinished(featurePlan.Name, event)
 				}
 			}
-			result, verifyErr := workflow.VerifyWithOptions(ctx, root, featurePlan.Name, false, false, runner, observation)
+			result, verifyErr := workflow.VerifyWithLinkIndex(ctx, root, featurePlan.Name, runner, observation, plan.links)
 			// The feature a stop signal arrived in is not reported: its run
 			// recorded nothing.
 			if err := workflow.Stopped(ctx); err != nil {

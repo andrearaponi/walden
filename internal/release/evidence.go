@@ -17,6 +17,7 @@ import (
 type FeatureEvidence struct {
 	Feature  spec.Feature
 	Tree     spec.TaskTree
+	Incoming map[string][]consolidate.StatementLink
 	Evidence []evidence.TaskEvidence
 }
 
@@ -46,7 +47,8 @@ func ReadFeatureEvidence(ctx context.Context, root, featureName string) (Feature
 		return FeatureEvidence{}, fmt.Errorf("inspect feature directory: %w", err)
 	}
 
-	snapshot := captureFeature(root, name, false)
+	catalog := captureRequirements(root, false)
+	snapshot := catalog.captureFeature(root, name, false)
 	if snapshot.LoadErr != nil {
 		return FeatureEvidence{}, snapshot.LoadErr
 	}
@@ -70,10 +72,12 @@ func ReadFeatureEvidence(ctx context.Context, root, featureName string) (Feature
 	}
 
 	code := captureCodeIdentity(ctx, root)
-	reqSnapshot, _ := consolidate.LoadSnapshot(root)
+	resolution := catalog.index.For(name)
+	credits, _ := resolution.TaskLinks(tree.LeafTasks())
 	return FeatureEvidence{
+		Incoming: resolution.Incoming,
 		Feature:  snapshot.Feature,
 		Tree:     tree,
-		Evidence: deriveLeafEvidence(ctx, root, snapshot.Feature, tree, snapshot.Ledger, code.digest, code.ok, code.commit, reqSnapshot),
+		Evidence: deriveLeafEvidence(ctx, root, snapshot.Feature, tree, snapshot.Ledger, code.digest, code.ok, code.commit, credits),
 	}, nil
 }

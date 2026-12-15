@@ -52,6 +52,7 @@ func TestStepReuseHelp(t *testing.T) {
 		t.Fatalf("the recorded help does not hold exactly once the line %q", portfolioHelpLimits)
 	}
 	want := strings.Replace(verifyHelpV0170, portfolioHelpLimits, portfolioHelpLimits+reuseHelpRule+reuseHelpExecute+supersededHelpLine, 1)
+	want = ownershipHelpDelta(want)
 
 	for _, flag := range []string{"--help", "-h"} {
 		var stdout, stderr bytes.Buffer

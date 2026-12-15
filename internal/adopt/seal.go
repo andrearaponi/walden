@@ -6,6 +6,10 @@ import (
 	"github.com/andrearaponi/walden/internal/spec"
 )
 
+// saveSealedDocument is the actual persistence boundary, replaceable by tests
+// to exercise requirements failure and failure after a successful requirements save.
+var saveSealedDocument = spec.SaveDocument
+
 // sealFeature stamps absent approval fingerprints from current bodies and
 // repairs empty downstream source links to the upstream seal, writing only
 // through spec.SaveDocument. Bodies, statuses, and approval timestamps stay
@@ -15,6 +19,12 @@ import (
 // and never reach here with intent to write. A link without a fingerprint
 // whose times disagree is refused with an error, before anything is written.
 func sealFeature(root, name string) ([]string, error) {
+	return sealFeatureWithRequirements(root, name, nil)
+}
+
+// saved observes only a successful requirements write, including when a later
+// design/tasks save fails. The sealer's independent safety reload stays intact.
+func sealFeatureWithRequirements(root, name string, saved func(spec.Document)) ([]string, error) {
 	feature, err := spec.LoadFeature(root, name)
 	if err != nil {
 		return nil, err
@@ -60,10 +70,13 @@ func sealFeature(root, name string) ([]string, error) {
 		if !entry.changed {
 			continue
 		}
-		if err := spec.SaveDocument(entry.document); err != nil {
+		if err := saveSealedDocument(entry.document); err != nil {
 			return sealed, err
 		}
 		sealed = append(sealed, entry.label)
+		if entry.label == "requirements.md" && saved != nil {
+			saved(entry.document)
+		}
 	}
 	return sealed, nil
 }

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/andrearaponi/walden/internal/consolidate"
 	"github.com/andrearaponi/walden/internal/evidence"
 	"github.com/andrearaponi/walden/internal/spec"
 )
@@ -83,7 +84,28 @@ func captureInput(root, relative string, required, strict bool) inputSnapshot {
 	return input
 }
 
-func captureFeature(root, name string, strict bool) featureSnapshot {
+type requirementsCapture struct {
+	index  *consolidate.LinkIndex
+	inputs map[string]inputSnapshot
+	err    error
+}
+
+func captureRequirements(root string, strict bool) requirementsCapture {
+	c := requirementsCapture{inputs: map[string]inputSnapshot{}}
+	snapshot, err := consolidate.LoadSnapshotWith(root, func(name, _ string) ([]byte, error) {
+		in := captureInput(root, filepath.Join(".walden", "specs", name, "requirements.md"), true, strict)
+		c.inputs[name] = in
+		if in.Err == nil && !in.Present {
+			return nil, os.ErrNotExist
+		}
+		return in.Data, in.Err
+	})
+	c.index = consolidate.NewLinkIndex(snapshot)
+	c.err = err
+	return c
+}
+
+func (c requirementsCapture) captureFeature(root, name string, strict bool) featureSnapshot {
 	featureRoot := filepath.Join(root, ".walden", "specs", name)
 	snapshot := featureSnapshot{Feature: spec.Feature{Name: name, Root: featureRoot}}
 	for _, entry := range []struct {
@@ -94,7 +116,10 @@ func captureFeature(root, name string, strict bool) featureSnapshot {
 		{"design.md", &snapshot.Feature.Design},
 		{"tasks.md", &snapshot.Feature.Tasks},
 	} {
-		input := captureInput(root, filepath.Join(".walden", "specs", name, entry.name), true, strict)
+		input, ok := c.inputs[name]
+		if !ok || entry.name != "requirements.md" {
+			input = captureInput(root, filepath.Join(".walden", "specs", name, entry.name), true, strict)
+		}
 		snapshot.Inputs = append(snapshot.Inputs, input)
 		path := filepath.Join(featureRoot, entry.name)
 		*entry.target = spec.Document{Path: path}

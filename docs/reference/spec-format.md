@@ -98,7 +98,7 @@ An optional `### Impact On Existing Contracts` subsection under `## Introduction
 - `Supersede` or `Replace` → `supersedes` (the newer specification replaces the older statement)
 - `Retire` → `retires` (the older statement is retired without a successor)
 
-`Add`, `Preserve`, unrecognized operations, and fenced code blocks emit no links. Each `` `feature#ID` `` span in the existing-contract column becomes one link, taking effect only while the declaring `requirements.md` is approved and fresh. Older specification files are never modified. See [Contract Consolidation](../consolidation.md#declared-statement-links).
+`Add`, `Preserve`, unrecognized operations, and fenced code blocks emit no links. Each `` `feature#ID` `` span in the existing-contract column becomes one link, taking effect only while the declaring `requirements.md` is approved and fresh. For transfers, including `Retire`, require an independent owner: the declaring feature must reach a live AC without returning to the target feature. An unsupported declaration grants no exemption. Older specification files are never modified. See [Contract Consolidation](../consolidation.md#declared-statement-links).
 
 ## `design.md`
 

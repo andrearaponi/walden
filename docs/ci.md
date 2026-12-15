@@ -33,6 +33,14 @@ walden release check --json
 
 Gate the release pipeline on its exit code and retain the scope, assurance gaps, `completion`, and `certified_commit`. A selected-feature verdict is not a whole-repository claim. Reproducibility of spec/evidence inputs is attested only when strict committed-input binding succeeds; default mode can judge local metadata.
 
+## Rehearse a named release check on a clean checkout
+
+Use a fresh checkout of the exact candidate commit. Keep builds, logs and redirected output outside it. Check `git status --porcelain --untracked-files=all --ignored` before running proofs and again before judging the result. Stop on unexpected paths; don't hide them with ignore rules.
+
+An untracked, non-ignored file outside `.walden/` counts even if no proof reads it. With the file present, proofs can pass but `release check` blocks on the path. In a clean checkout of the same commit, those records now describe a different tree: regression tasks can be `stale-code` even with a committed ledger.
+
+For a single feature, review the proof commands and environment probes, then run `walden verify <feature>` after the last change on the clean candidate. Inspect `walden evidence status <feature>` for unexpected inputs, then run `walden release check <feature> --json`. If the project keeps metadata private, report that local scope. For strict certification, the judged inputs must be in the commit: repeat the gate with `--strict` on a clean checkout of that commit, without refreshing the ledger in between.
+
 ## Evidence and trace in pull requests
 
 The generated `validate-walden.yml` workflow checks that specifications are well-formed and fresh, not which criteria are proven. To show reviewers what a pull request promises and what actually passed, publish `walden release check` and `walden trace --markdown` to the job summary and, optionally, to a single updating PR comment.
@@ -183,4 +191,4 @@ Policy knobs, all recorded, none silent:
 
 ## Parsing output
 
-Every command takes `--json` and emits the [versioned envelope](reference/json.md) on success and error paths alike — parse `result` fields by name, gate on the process exit code, and treat unknown fields as future additions (the contract only grows within `schema_version: v0beta1`). Warnings supplement failed outcomes; do not drop them. Known purity violations reject verification, with assertion and execution-policy facts distinguished. Handle `unattested` and unknown future assurance/state values fail-closed. Use probe-free `adopt <feature>` planning and reviewed current-contract scope before applying legacy migrations; a tool upgrade must not trigger an automatic historical replay.
+Every command takes `--json` and emits the [versioned envelope](reference/json.md) on success and error paths alike — parse `result` fields by name, gate on the process exit code, and treat unknown fields as future additions. If you parse `consolidate --json`, account for the [v0.19.0 move of linked statements](reference/json.md#migrating-linked-statements): it broke inline readers without changing `schema_version: v0beta1`. Warnings supplement failed outcomes; do not drop them. Known purity violations reject verification, with assertion and execution-policy facts distinguished. Handle `unattested` and unknown future assurance/state values fail-closed. Use probe-free `adopt <feature>` planning and reviewed current-contract scope before applying legacy migrations; a tool upgrade must not trigger an automatic historical replay.

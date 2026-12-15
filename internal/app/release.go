@@ -102,6 +102,7 @@ func releaseCheckResult(report release.ReleaseReport) output.Result {
 	result := output.Result{ExitCode: 0}
 	pendingTotal, deliveredTotal, supersededTotal := 0, 0, 0
 	for _, feature := range report.Features {
+		result.Warnings = append(result.Warnings, feature.Warnings...)
 		view := output.ReleaseFeature{
 			Feature:      feature.Feature,
 			Pending:      append([]string(nil), feature.Pending...),

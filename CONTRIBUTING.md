@@ -29,6 +29,11 @@ For small fixes and improvements, a pull request with clear context is sufficien
 - **Minimal production code**: write the minimum needed, test thoroughly.
 - **Shell-safe verification**: use structured argv proofs, not shell-interpreted strings.
 
+## Performance Measurements
+
+See [Portfolio benchmarks](docs/benchmarks.md) for reproducible judgment and proof
+workloads, result-integrity checks, profiling, and end-to-end comparison guidance.
+
 ## Pull Requests
 
 - Keep PRs focused on a single change.

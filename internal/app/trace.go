@@ -51,20 +51,12 @@ func runTrace(args []string, stdout io.Writer, stderr io.Writer) int {
 	for _, entry := range reading.Evidence {
 		states[entry.TaskID] = entry.State
 	}
-	var incomingLinks map[string][]trace.StatementLink
-	if snapshot, snapErr := consolidate.LoadSnapshot(root); snapErr == nil {
-		if rawLinks := consolidate.IncomingStatementLinks(snapshot, reading.Feature.Name); len(rawLinks) > 0 {
-			incomingLinks = make(map[string][]trace.StatementLink, len(rawLinks))
-			for id, list := range rawLinks {
-				out := make([]trace.StatementLink, 0, len(list))
-				for _, link := range list {
-					out = append(out, trace.StatementLink{Kind: link.Kind, By: link.Source})
-				}
-				incomingLinks[id] = out
-			}
+	incomingLinks := make(map[string][]trace.StatementLink, len(reading.Incoming))
+	for id, list := range reading.Incoming {
+		for _, link := range list {
+			incomingLinks[id] = append(incomingLinks[id], trace.StatementLink{Kind: link.Kind, By: link.Source})
 		}
 	}
-
 	report := trace.Build(trace.Inputs{
 		Feature:     reading.Feature.Name,
 		Criteria:    defined.Criteria,

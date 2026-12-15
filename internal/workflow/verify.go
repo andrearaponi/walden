@@ -184,7 +184,20 @@ func VerifyWithOptions(ctx context.Context, root, featureName string, all, check
 	return verify(ctx, root, featureName, verifySelection{all: all}, check, runner, &options)
 }
 
+// VerifyWithLinkIndex lets adoption share its invocation-owned link facts with
+// each named verifier. It preserves the ordinary selection and evidence path.
+func VerifyWithLinkIndex(ctx context.Context, root, featureName string, runner shell.Runner, options VerifyOptions, links *consolidate.LinkIndex) (VerifyResult, error) {
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	return verifyWithLinks(ctx, root, featureName, verifySelection{}, false, runner, &options, links)
+}
+
 func verify(ctx context.Context, root, featureName string, selection verifySelection, check bool, runner shell.Runner, options *VerifyOptions) (VerifyResult, error) {
+	return verifyWithLinks(ctx, root, featureName, selection, check, runner, options, nil)
+}
+
+func verifyWithLinks(ctx context.Context, root, featureName string, selection verifySelection, check bool, runner shell.Runner, options *VerifyOptions, links *consolidate.LinkIndex) (VerifyResult, error) {
 	if runner == nil {
 		return VerifyResult{}, fmt.Errorf("proof runner is required")
 	}
@@ -192,7 +205,12 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 	if err != nil {
 		return VerifyResult{}, err
 	}
-	readiness, err := ResolveExecutionReadiness(feature)
+	if links == nil {
+		snapshot, _ := consolidate.LoadSnapshot(root)
+		links = consolidate.NewLinkIndex(snapshot)
+	}
+	resolution := links.For(feature.Name)
+	readiness, err := ReadinessWithLinks(feature, resolution)
 	if err != nil {
 		return VerifyResult{}, err
 	}
@@ -203,9 +221,8 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 	if err != nil {
 		return VerifyResult{}, err
 	}
-	snapshot, _ := consolidate.LoadSnapshot(root)
 	current, leafs := evidence.FeatureInputs(feature, tree)
-	applySupersededLinks(snapshot, feature, tree, leafs)
+	applySupersededLinks(resolution, tree, leafs)
 	if selection.task != "" {
 		if err := refuseSuperseded(leafs, selection.task); err != nil {
 			return VerifyResult{}, err
@@ -226,7 +243,7 @@ func verify(ctx context.Context, root, featureName string, selection verifySelec
 			return VerifyResult{}, err
 		}
 	}
-	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: options, snapshot: snapshot}
+	run := &verifyRun{ctx: ctx, root: root, check: check, runner: runner, options: options, links: links}
 	return run.prove(provable{feature: feature, tree: tree, ledger: ledger, current: current, leafs: leafs}, selection)
 }
 
@@ -277,9 +294,8 @@ type verifyRun struct {
 	// lend holds the executions that a portfolio run lends to the identical
 	// steps of later tasks. A named run has none and executes every step.
 	lend *executions
-	// snapshot holds the read-only portfolio requirements loaded once per run
-	// to resolve declared statement links without extra git invocations.
-	snapshot consolidate.Snapshot
+	// links holds the invocation's ownership index, never a cross-command cache.
+	links *consolidate.LinkIndex
 }
 
 // lender is what the run hands the proof of one task: the executions it
@@ -619,8 +635,8 @@ func checkTaskSelection(tree spec.TaskTree, feature, id string) error {
 
 // applySupersededLinks populates SupersededBy on every leaf whose referenced
 // defined statements all carry effective supersedes or retires links.
-func applySupersededLinks(snapshot consolidate.Snapshot, feature spec.Feature, tree spec.TaskTree, leafs []evidence.LeafTask) {
-	byTask := consolidate.SupersededTaskLinks(snapshot, feature, tree.LeafTasks())
+func applySupersededLinks(resolution consolidate.LinkResolution, tree spec.TaskTree, leafs []evidence.LeafTask) {
+	byTask, _ := resolution.TaskLinks(tree.LeafTasks())
 	if len(byTask) == 0 {
 		return
 	}
@@ -738,7 +754,7 @@ func ReadEvidence(ctx context.Context, root, featureName string) (EvidenceReadin
 	}
 	snapshot, _ := consolidate.LoadSnapshot(root)
 	current, leafs := evidence.FeatureInputs(feature, tree)
-	applySupersededLinks(snapshot, feature, tree, leafs)
+	applySupersededLinks(consolidate.NewLinkIndex(snapshot).For(feature.Name), tree, leafs)
 	evidence.ResolvePlans(ctx, identityRunner, root, feature, ledger, &current, "")
 	entries := evidence.Derive(ledger, current, identity, identityOK, leafs)
 

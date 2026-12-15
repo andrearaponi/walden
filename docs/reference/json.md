@@ -56,7 +56,7 @@ Task evidence views use a shared ordered entry shape. It appears under `result.e
 | `recorded_duration_ms` | integer | `evidence status` only: how long the recorded execution took, the sum of its steps. Omitted when the record has no step or a step without a measurement: absence is never reported as zero. Not `elapsed_ms`, which times a current attempt. |
 | `delivery` | bool | `true` when the plan declares the task's proof as a delivery proof. Omitted for a regression proof. |
 | `attestation` | object | Present when `state` is `delivered`: `commit`, the commit whose tree the proof passed on, and `sealed`, `true` when adoption wrote the attestation and `false` when an execution did. |
-| `superseded_by` | array | Present when `state` is `superseded`: `{kind, by}` entries (`supersedes` or `retires`) naming the approved, fresh specifications whose declared links cover all statements referenced by this leaf, sorted by `(by, kind)`. Omitted otherwise. |
+| `superseded_by` | array | Present when `state` is `superseded`: `{kind, by}` entries (`supersedes` or `retires`) naming the approved, fresh specifications whose supported direct links cover all statements referenced by this leaf, sorted by `(by, kind)`. Omitted otherwise. |
 | `awaits_adoption` | bool | `true` when the task holds a pass that awaits adoption: a pass of the approved proof with supported execution provenance, recorded before the plan declared the delivery. `walden verify` leaves it alone unless `--task` names its task, and `walden adopt` says whether it can be sealed. Omitted otherwise. |
 
 Binding states are `current`, `reconstructed-equivalent`, `changed`, `unknown`, or `contradictory`. A reconstructed-equivalent binding establishes the same complete proof contract, not historical purity.
@@ -127,7 +127,7 @@ An explanation is exact or withheld. The reason codes are:
 
 A delivered task carries no `explanation`: that the code and the documents moved on since the delivery is what the state allows. For a task judged through its attestation that reads `stale-spec`, `explanation.spec.statements` compares the statements the attestation holds with the current ones.
 
-Re-proving a task writes a record with the facts available at that moment. Nothing adds them to an existing record: work that is still verified keeps its earlier record until it is re-proven, and `walden verify <feature> --all` re-proves every completed task that is not delivered.
+Re-proving a task writes a record with the facts available at that moment. Nothing adds them to an existing record: work that is still verified keeps its earlier record until it is re-proven, and `walden verify <feature> --all` re-proves eligible completed tasks, excluding delivered and superseded tasks and passes awaiting adoption.
 
 JSON lists are complete. Text mode applies a display limit of 10 items to each list: the first in order, then the number omitted.
 
@@ -249,7 +249,7 @@ Strict binding compares the exact consumed spec/evidence snapshot with one commi
 
 A `delivered` entry satisfies the `evidence` criterion: it adds no blocker and is reported with `state: delivered` and its `attestation`, never as `verified`. A releasable verdict states the number of delivered tasks in `summary`. A pending delivery task blocks and is waived as any pending task.
 
-A `superseded` entry also satisfies the `evidence` criterion without blocking or counting as pending: it is reported with `state: superseded` and `superseded_by`, never as `verified`, a releasable verdict states the number of superseded tasks in `summary`, and `--strict` binds every declaring specification's `requirements.md` to `HEAD`.
+A `superseded` entry also satisfies the `evidence` criterion without blocking or counting as pending: it is reported with `state: superseded` and `superseded_by`, never as `verified`, a releasable verdict states the number of superseded tasks in `summary`, and `--strict` binds even indirect and rejected declarers' requirements. A hidden committed declaration affecting ownership can block a named check. Without an independent owner reachable without returning to the target feature, the obligation follows ordinary evidence rules. `result.warnings` identifies refused obligations, even on a passing verdict.
 
 The criterion names and producer/judge split remain stable. Hardened identity, purity and committed-input enforcement intentionally reject the former false positives; compatibility must never turn a missing guarantee into a pass.
 
@@ -363,9 +363,85 @@ All additions remain optional for consumers of older compatible CLIs: missing fi
 | `identifiers` | object | Report only: defined criterion, NFR and constraint identifiers per scoped feature. |
 | `comparisons` | array | Report only: per pending feature `{feature, kind, statements, linked}`. `statements[]` are `{id, text, mark, previous}` with mark `added`, `changed`, `unchanged`, `unverified` (recorded without text) or `removed` (with the recorded text); `previous` carries the recorded text of a `changed` statement and is omitted otherwise. `linked[]` are `{feature, hub_only, links}` without `statements`. |
 | `linked_statements` | object | Report only: `{feature: [{id, text}]}` listing each non-pending, non-hub linked feature once with its current active statements in definition order. Linked features that are themselves pending appear only in `comparisons`; hub-only features are omitted. Omitted when empty. |
-| `statement_links` | array | Report only: effective declared statement links touching the review scope, `{kind, source, target_feature, target_id}` with kind `qualifies`, `supersedes`, or `retires`, sorted by `(target_feature, target_id, source, kind)`. Omitted when empty. |
+| `statement_links` | array | Report only: effective declared statement links (refused transfers appear in findings instead) touching the review scope, `{kind, source, target_feature, target_id}` with kind `qualifies`, `supersedes`, or `retires`, sorted by `(target_feature, target_id, source, kind)`. Omitted when empty. |
 
 Warnings about a suggested or due consolidation, a stale view or an unknown state appear in `result.warnings` of `status` and the report; `feature init` adds only the due warning, and `release check` uses `release.repository_warnings`.
+
+### Migrating linked statements
+
+**Breaking change in v0.19.0:** `walden consolidate --json` removed `comparisons[].linked[].statements` under `result.consolidation`. Both layouts report `schema_version: v0beta1`. A v0.18.0 reader can therefore parse a v0.19.0 or v0.20.0 report successfully and silently lose every linked text. The separate `statement_links` field added in v0.20.0 describes declarations, not statement texts.
+
+To read either layout, index `result.consolidation.comparisons` by `feature` once. For each `linked[]` entry, keep its `links` (the reasons for this connection) and use **the entry's `feature`** as the lookup key:
+
+1. If `hub_only: true`, return no texts for this connection. It exists only through files cited by at least five features. Do this even if another comparison links directly to the same feature and its texts appear elsewhere. An absent `hub_only` means false.
+2. If the entry has inline `statements` (v0.18.0), read those.
+3. If the target is pending, use its own comparison's `statements`. Skip `mark: "removed"`; use `text`, never `previous`. A removed feature has no active texts.
+4. Otherwise read `result.consolidation.linked_statements[feature]`. Many comparisons can share this one list. The map is omitted when empty, so its absence does **not** identify the old format. If neither source supplies texts, do not invent any.
+
+These excerpts show the same fields of `result.consolidation` before and after the move. Both `booking` and `hours` link to `rates`. For `booking`'s link to the pending `hours`, the only active text is “The system SHALL open at nine.”
+
+#### v0.18.0
+
+```json
+{
+  "comparisons": [
+    {
+      "feature": "booking", "kind": "new",
+      "statements": [{"id": "R1.AC1", "text": "The system SHALL reserve seats.", "mark": "added"}],
+      "linked": [
+        {"feature": "hours", "links": [{"kind": "cited-by", "feature": "booking"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL open at nine."}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "booking"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL show prices."}]}
+      ]
+    },
+    {
+      "feature": "hours", "kind": "revised",
+      "statements": [
+        {"id": "R1.AC1", "text": "The system SHALL open at nine.", "mark": "changed", "previous": "The system SHALL open at ten."},
+        {"id": "R1.AC2", "text": "The system SHALL close at six.", "mark": "removed"}
+      ],
+      "linked": [
+        {"feature": "booking", "links": [{"kind": "cites", "feature": "hours"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL reserve seats."}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "hours"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL show prices."}]}
+      ]
+    }
+  ]
+}
+```
+
+#### v0.19.0 and v0.20.0
+
+```json
+{
+  "comparisons": [
+    {
+      "feature": "booking", "kind": "new",
+      "statements": [{"id": "R1.AC1", "text": "The system SHALL reserve seats.", "mark": "added"}],
+      "linked": [
+        {"feature": "hours", "links": [{"kind": "cited-by", "feature": "booking"}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "booking"}]}
+      ]
+    },
+    {
+      "feature": "hours", "kind": "revised",
+      "statements": [
+        {"id": "R1.AC1", "text": "The system SHALL open at nine.", "mark": "changed", "previous": "The system SHALL open at ten."},
+        {"id": "R1.AC2", "text": "The system SHALL close at six.", "mark": "removed"}
+      ],
+      "linked": [
+        {"feature": "booking", "links": [{"kind": "cites", "feature": "hours"}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "hours"}]}
+      ]
+    }
+  ],
+  "linked_statements": {
+    "rates": [{"id": "R1.AC1", "text": "The system SHALL show prices."}]
+  }
+}
+```
 
 ## Trace (`trace --json`)
 
@@ -386,7 +462,7 @@ A statement:
 | `kind` | string | `criterion`, `nfr` or `constraint`. |
 | `named_by` | string[] | The leaf tasks whose `Requirements` line names the statement; empty when none does. |
 | `proofs` | array | The proof steps whose `covers` lists the statement; empty when none does. |
-| `links` | array | Optional (omitted when empty): effective incoming statement links from other approved, fresh specifications, `{kind, by}` with kind `qualifies`, `supersedes`, or `retires`, sorted by `(by, kind)`. |
+| `links` | array | Optional (omitted when empty): effective incoming statement links (a refusal alone leaves ordinary holes intact) from other approved, fresh specifications, `{kind, by}` with kind `qualifies`, `supersedes`, or `retires`, sorted by `(by, kind)`. |
 
 A proof step:
 
@@ -422,4 +498,4 @@ The lists are always arrays. The holes of the first two kinds are the criteria `
 
 Errors use the same envelope with `ok: false`, a diagnostic summary and `exit_code: 1`; there is no separate error format. A successful status/plan read is not a certification verdict merely because its process exits zero.
 
-Within `v0beta1`, existing field names/types are preserved and fields are added. Treat unknown fields as additions and unknown assurance/state values fail-closed. Human strings are not a parsing contract. At CLI v1.0.0 the output schema will move to `v1` with a documented migration guide.
+Changes within `v0beta1` must be additive: preserve existing field names and types. The [v0.19.0 move of linked statements](#migrating-linked-statements) was a breaking exception, not a precedent. Future breaking changes require a schema bump and a changelog entry. Treat unknown fields as additions and unknown assurance/state values fail-closed. Human strings are not a parsing contract. At CLI v1.0.0 the output schema will move to `v1` with a documented migration guide.

@@ -104,7 +104,7 @@ What the ledger deliberately does **not** hold is any state label. When you ask 
 | --- | --- |
 | `verified` | Required binding, available code identity and supported producer-policy facts match the current assessment. |
 | `delivered` | The task's proof is declared as a delivery proof and passed on the tree of a commit, which the report names. It is not proven again. |
-| `superseded` | Every defined statement the leaf names or covers (at least one) has an effective incoming `supersedes` or `retires` link from newer approved, fresh specifications. Purely derived at read time without modifying older specs or ledgers; skipped by `verify` and `adopt`, accepted by `release check`. |
+| `superseded` | Every defined statement the leaf names or covers (at least one) has an effective incoming `supersedes` or `retires` link from approved, fresh specifications. Even retirement requires an independent owner reachable without returning to the target feature; otherwise ordinary evidence rules apply. Purely derived at read time without modifying older specs or ledgers; skipped by `verify` and `adopt`, accepted by `release check`. |
 | `stale-spec` | A known contract or approval-chain mismatch exists. |
 | `stale-code` | Available recorded/current code identities differ. |
 | `failed` | A recorded assertion failure or known verification-policy violation blocks acceptance. |
@@ -185,4 +185,4 @@ Five rules hold everywhere and explain most design decisions you will encounter:
 2. **Produce and judge are separate.** Commands that execute proofs (`task complete`, `verify`, `adopt --apply`) write evidence; the gate (`release check`) only reads. No verdict has side effects.
 3. **Fail closed, name the remedy.** Missing fingerprints, unusable git, unsupported schema versions — each is a named blocker with its fix, never a silent pass.
 4. **The relaxation is always recorded.** There is no quiet bypass: waivers require a reason and ride the verdict; adoption's trust assumption is stated in the plan.
-5. **The JSON contract only grows.** Machine output is versioned (`schema_version: v0beta1`) and changes additively; see the [JSON reference](reference/json.md).
+5. **JSON changes must be additive.** The [v0.19.0 move of linked statements](reference/json.md#migrating-linked-statements) was a breaking exception within `schema_version: v0beta1`; see the [JSON reference](reference/json.md).
