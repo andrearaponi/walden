@@ -367,6 +367,82 @@ All additions remain optional for consumers of older compatible CLIs: missing fi
 
 Warnings about a suggested or due consolidation, a stale view or an unknown state appear in `result.warnings` of `status` and the report; `feature init` adds only the due warning, and `release check` uses `release.repository_warnings`.
 
+### Migrating linked statements
+
+**Breaking change in v0.19.0:** `walden consolidate --json` removed `comparisons[].linked[].statements` under `result.consolidation`. Both layouts report `schema_version: v0beta1`. A v0.18.0 reader can therefore parse a v0.19.0 or v0.20.0 report successfully and silently lose every linked text. The separate `statement_links` field added in v0.20.0 describes declarations, not statement texts.
+
+To read either layout, index `result.consolidation.comparisons` by `feature` once. For each `linked[]` entry, keep its `links` (the reasons for this connection) and use **the entry's `feature`** as the lookup key:
+
+1. If `hub_only: true`, return no texts for this connection. It exists only through files cited by at least five features. Do this even if another comparison links directly to the same feature and its texts appear elsewhere. An absent `hub_only` means false.
+2. If the entry has inline `statements` (v0.18.0), read those.
+3. If the target is pending, use its own comparison's `statements`. Skip `mark: "removed"`; use `text`, never `previous`. A removed feature has no active texts.
+4. Otherwise read `result.consolidation.linked_statements[feature]`. Many comparisons can share this one list. The map is omitted when empty, so its absence does **not** identify the old format. If neither source supplies texts, do not invent any.
+
+These excerpts show the same fields of `result.consolidation` before and after the move. Both `booking` and `hours` link to `rates`. For `booking`'s link to the pending `hours`, the only active text is “The system SHALL open at nine.”
+
+#### v0.18.0
+
+```json
+{
+  "comparisons": [
+    {
+      "feature": "booking", "kind": "new",
+      "statements": [{"id": "R1.AC1", "text": "The system SHALL reserve seats.", "mark": "added"}],
+      "linked": [
+        {"feature": "hours", "links": [{"kind": "cited-by", "feature": "booking"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL open at nine."}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "booking"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL show prices."}]}
+      ]
+    },
+    {
+      "feature": "hours", "kind": "revised",
+      "statements": [
+        {"id": "R1.AC1", "text": "The system SHALL open at nine.", "mark": "changed", "previous": "The system SHALL open at ten."},
+        {"id": "R1.AC2", "text": "The system SHALL close at six.", "mark": "removed"}
+      ],
+      "linked": [
+        {"feature": "booking", "links": [{"kind": "cites", "feature": "hours"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL reserve seats."}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "hours"}],
+         "statements": [{"id": "R1.AC1", "text": "The system SHALL show prices."}]}
+      ]
+    }
+  ]
+}
+```
+
+#### v0.19.0 and v0.20.0
+
+```json
+{
+  "comparisons": [
+    {
+      "feature": "booking", "kind": "new",
+      "statements": [{"id": "R1.AC1", "text": "The system SHALL reserve seats.", "mark": "added"}],
+      "linked": [
+        {"feature": "hours", "links": [{"kind": "cited-by", "feature": "booking"}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "booking"}]}
+      ]
+    },
+    {
+      "feature": "hours", "kind": "revised",
+      "statements": [
+        {"id": "R1.AC1", "text": "The system SHALL open at nine.", "mark": "changed", "previous": "The system SHALL open at ten."},
+        {"id": "R1.AC2", "text": "The system SHALL close at six.", "mark": "removed"}
+      ],
+      "linked": [
+        {"feature": "booking", "links": [{"kind": "cites", "feature": "hours"}]},
+        {"feature": "rates", "links": [{"kind": "cited-by", "feature": "hours"}]}
+      ]
+    }
+  ],
+  "linked_statements": {
+    "rates": [{"id": "R1.AC1", "text": "The system SHALL show prices."}]
+  }
+}
+```
+
 ## Trace (`trace --json`)
 
 `walden trace <feature> --json` reports `result.trace`: the statements of the feature with the proof steps that cover them, the leaves of its plan and the holes. No other command sets the block. `result.summary` states the number of statements and of holes, the holes by kind.
@@ -422,4 +498,4 @@ The lists are always arrays. The holes of the first two kinds are the criteria `
 
 Errors use the same envelope with `ok: false`, a diagnostic summary and `exit_code: 1`; there is no separate error format. A successful status/plan read is not a certification verdict merely because its process exits zero.
 
-Within `v0beta1`, existing field names/types are preserved and fields are added. Treat unknown fields as additions and unknown assurance/state values fail-closed. Human strings are not a parsing contract. At CLI v1.0.0 the output schema will move to `v1` with a documented migration guide.
+Changes within `v0beta1` must be additive: preserve existing field names and types. The [v0.19.0 move of linked statements](#migrating-linked-statements) was a breaking exception, not a precedent. Future breaking changes require a schema bump and a changelog entry. Treat unknown fields as additions and unknown assurance/state values fail-closed. Human strings are not a parsing contract. At CLI v1.0.0 the output schema will move to `v1` with a documented migration guide.

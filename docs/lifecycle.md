@@ -185,4 +185,4 @@ Five rules hold everywhere and explain most design decisions you will encounter:
 2. **Produce and judge are separate.** Commands that execute proofs (`task complete`, `verify`, `adopt --apply`) write evidence; the gate (`release check`) only reads. No verdict has side effects.
 3. **Fail closed, name the remedy.** Missing fingerprints, unusable git, unsupported schema versions — each is a named blocker with its fix, never a silent pass.
 4. **The relaxation is always recorded.** There is no quiet bypass: waivers require a reason and ride the verdict; adoption's trust assumption is stated in the plan.
-5. **The JSON contract only grows.** Machine output is versioned (`schema_version: v0beta1`) and changes additively; see the [JSON reference](reference/json.md).
+5. **JSON changes must be additive.** The [v0.19.0 move of linked statements](reference/json.md#migrating-linked-statements) was a breaking exception within `schema_version: v0beta1`; see the [JSON reference](reference/json.md).

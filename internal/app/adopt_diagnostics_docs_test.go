@@ -46,7 +46,7 @@ func TestAdoptDiagnosticsDocumentation(t *testing.T) {
 		}
 		documents[name] = string(data)
 	}
-	reference := adoptDocumentSection(t, documents["docs/reference/json.md"], "## Adoption (`adopt --json`)", "## Error paths")
+	reference := adoptDocumentSection(t, documents["docs/reference/json.md"], "## Adoption (`adopt --json`)", "\n## ")
 	for _, field := range []string{
 		"result.adoption.workload", "assessed_tasks", "assessed_steps", "unassessed_features",
 		"features[].workload", "features[].evidence", "features[].elapsed_ms", "features[].evidence_persisted", "evidence[].elapsed_ms",
